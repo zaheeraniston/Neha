@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/icon/neha_logo.png" alt="Neha Logo" width="110" />
+  <img src="https://raw.githubusercontent.com/zaheeraniston/Neha/main/assets/icon/neha_logo.png" alt="Neha Logo" width="110" />
   <h1>Neha — Personal Digital Wellbeing & Activity Logger</h1>
   <p><strong>A product by <a href="https://neuroxtechnology.com">Neurox Technology</a></strong></p>
 
@@ -97,7 +97,7 @@ Promotional posters for LinkedIn & Instagram are included in [`marketing/posters
 ---
 
 <div align="center">
-  <img src="neurox%20technology%20logo.png" alt="Neurox Technology" width="220" />
+  <img src="https://raw.githubusercontent.com/zaheeraniston/Neha/main/assets/icon/neurox_logo.png" alt="Neurox Technology" width="220" />
   <p>
     <strong>NEUROX TECHNOLOGY</strong><br />
     Website: <a href="https://neuroxtechnology.com">neuroxtechnology.com</a> •

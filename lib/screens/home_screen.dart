@@ -1,0 +1,1062 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../models/activity_models.dart';
+import '../services/activity_service.dart';
+import 'pdf_export_tab.dart';
+import 'permissions_sheet.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  final ActivityService _service = ActivityService();
+
+  int _currentTab = 0;
+  DateTime _selectedDate = DateTime.now();
+  bool _loading = true;
+  bool _demoMode = kIsWeb;
+
+  PermissionStatusModel _permissions = const PermissionStatusModel(
+    usageStats: false,
+    notificationListener: false,
+    accessibility: false,
+    callLog: false,
+    contacts: false,
+    batteryOptimization: false,
+  );
+
+  late DailyActivityReport _report;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _report = DailyActivityReport(
+      dateStr: DateFormat('yyyy-MM-dd').format(_selectedDate),
+      totalScreenTimeSeconds: 0,
+      appSummaries: const [],
+      appSessions: const [],
+      callLogs: const [],
+      messageLogs: const [],
+    );
+    _loadData();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadData();
+    }
+  }
+
+  Future<void> _loadData() async {
+    setState(() => _loading = true);
+    final perms = await _service.checkPermissions();
+
+    DailyActivityReport report;
+    if (_demoMode) {
+      report = _service.generateDemoReport(_selectedDate);
+    } else {
+      try {
+        report = await _service.getDailyReport(_selectedDate);
+      } catch (_) {
+        report = DailyActivityReport(
+          dateStr: DateFormat('yyyy-MM-dd').format(_selectedDate),
+          totalScreenTimeSeconds: 0,
+          appSummaries: const [],
+          appSessions: const [],
+          callLogs: const [],
+          messageLogs: const [],
+        );
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _permissions = perms;
+      _report = report;
+      _loading = false;
+    });
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(now.year - 2),
+      lastDate: now,
+    );
+    if (picked != null && picked != _selectedDate) {
+      setState(() => _selectedDate = picked);
+      _loadData();
+    }
+  }
+
+  void _shiftDate(int deltaDays) {
+    final next = _selectedDate.add(Duration(days: deltaDays));
+    final today = DateTime.now();
+    final todayDate = DateTime(today.year, today.month, today.day);
+    final nextDate = DateTime(next.year, next.month, next.day);
+    if (nextDate.isAfter(todayDate)) return;
+    setState(() => _selectedDate = next);
+    _loadData();
+  }
+
+  void _openPermissionsSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => PermissionsSheet(
+        permissions: _permissions,
+        activityService: _service,
+        onRefresh: _loadData,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final today = DateTime.now();
+    final isToday = DateUtils.isSameDay(_selectedDate, today);
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 16,
+        title: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/icon/neha_logo.png',
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Neha',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19),
+                ),
+                Text(
+                  'Daily Activity & Logs',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          Tooltip(
+            message: _demoMode ? 'Switch to Live Device Data' : 'Preview Demo Data',
+            child: IconButton(
+              onPressed: () {
+                setState(() => _demoMode = !_demoMode);
+                _loadData();
+              },
+              icon: Icon(
+                _demoMode ? Icons.science_rounded : Icons.science_outlined,
+                color: _demoMode ? theme.colorScheme.primary : null,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip:
+                'Permissions (${_permissions.grantedCount}/${PermissionStatusModel.totalPermissions})',
+            onPressed: _openPermissionsSheet,
+            icon: Badge(
+              isLabelVisible: !_permissions.allGranted,
+              label: Text(
+                '${PermissionStatusModel.totalPermissions - _permissions.grantedCount}',
+              ),
+              child: Icon(
+                _permissions.allGranted
+                    ? Icons.verified_user_rounded
+                    : Icons.shield_outlined,
+                color: _permissions.allGranted ? Colors.green : Colors.orange,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: _loadData,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(48),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Row(
+              children: [
+                IconButton.filledTonal(
+                  onPressed: () => _shiftDate(-1),
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  visualDensity: VisualDensity.compact,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: InkWell(
+                    onTap: _pickDate,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest
+                            .withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.calendar_month_rounded, size: 16),
+                          const SizedBox(width: 8),
+                          Text(
+                            isToday
+                                ? 'Today, ${DateFormat('dd MMM yyyy').format(_selectedDate)}'
+                                : DateFormat('EEE, dd MMM yyyy').format(_selectedDate),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filledTonal(
+                  onPressed: isToday ? null : () => _shiftDate(1),
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              children: [
+                if (_demoMode)
+                  Container(
+                    width: double.infinity,
+                    color: theme.colorScheme.primaryContainer,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline,
+                          size: 16,
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Demo Preview Mode active — showing sample activity data.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            setState(() => _demoMode = false);
+                            _loadData();
+                          },
+                          child: const Text('Use Live'),
+                        ),
+                      ],
+                    ),
+                  ),
+                Expanded(
+                  child: IndexedStack(
+                    index: _currentTab,
+                    children: [
+                      _DashboardTab(
+                        report: _report,
+                        permissions: _permissions,
+                        onOpenPermissions: _openPermissionsSheet,
+                        onExportPdf: () => setState(() => _currentTab = 4),
+                      ),
+                      _TimelineTab(report: _report),
+                      _MessagesTab(messages: _report.messageLogs),
+                      _CallsTab(calls: _report.callLogs),
+                      PdfExportTab(
+                        report: _report,
+                        selectedDate: _selectedDate,
+                        onPickDate: _pickDate,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _currentTab,
+        onDestinationSelected: (idx) => setState(() => _currentTab = idx),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard_rounded),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.timeline_outlined),
+            selectedIcon: Icon(Icons.timeline_rounded),
+            label: 'Timeline',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.chat_bubble_outline_rounded),
+            selectedIcon: Icon(Icons.chat_bubble_rounded),
+            label: 'Messages',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.call_outlined),
+            selectedIcon: Icon(Icons.call_rounded),
+            label: 'Calls',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.picture_as_pdf_outlined),
+            selectedIcon: Icon(Icons.picture_as_pdf_rounded),
+            label: 'PDF',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DashboardTab extends StatelessWidget {
+  final DailyActivityReport report;
+  final PermissionStatusModel permissions;
+  final VoidCallback onOpenPermissions;
+  final VoidCallback onExportPdf;
+
+  const _DashboardTab({
+    required this.report,
+    required this.permissions,
+    required this.onOpenPermissions,
+    required this.onExportPdf,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final totalSec = report.totalScreenTimeSeconds;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (!permissions.allGranted)
+          Card(
+            color: Colors.amber.shade50,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: Colors.amber.shade300),
+            ),
+            child: ListTile(
+              leading: Icon(Icons.warning_amber_rounded, color: Colors.amber.shade800),
+              title: const Text(
+                'Enable Permissions for Full Tracking',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              ),
+              subtitle: Text(
+                '${permissions.grantedCount}/${PermissionStatusModel.totalPermissions} permissions active. Tap to enable full 24/7 tracking.',
+                style: const TextStyle(fontSize: 12),
+              ),
+              trailing: FilledButton.tonal(
+                onPressed: onOpenPermissions,
+                child: const Text('Setup'),
+              ),
+            ),
+          ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                theme.colorScheme.primary,
+                const Color(0xFF312E81),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: [
+              BoxShadow(
+                color: theme.colorScheme.primary.withValues(alpha: 0.25),
+                blurRadius: 16,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'TOTAL SCREEN TIME',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: onExportPdf,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: theme.colorScheme.primary,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                    label: const Text('Download PDF'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                formatDurationHuman(totalSec),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 34,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  _HeroStatPill(
+                    icon: Icons.apps_rounded,
+                    label: '${report.appSummaries.length} Apps',
+                  ),
+                  const SizedBox(width: 8),
+                  _HeroStatPill(
+                    icon: Icons.chat_rounded,
+                    label: '${report.messageLogs.length} Msgs',
+                  ),
+                  const SizedBox(width: 8),
+                  _HeroStatPill(
+                    icon: Icons.call_rounded,
+                    label: '${report.callLogs.length} Calls',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'App Usage Breakdown',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            Text(
+              '${report.appSummaries.length} apps',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (report.appSummaries.isEmpty)
+          _EmptyStateCard(
+            icon: Icons.hourglass_empty_rounded,
+            title: 'No app usage recorded yet',
+            subtitle:
+                'Grant Usage Access permission or toggle Demo Mode (flask icon) to preview.',
+          )
+        else
+          ...report.appSummaries.map((app) {
+            final pct = totalSec > 0
+                ? (app.totalDurationSeconds / totalSec).clamp(0.0, 1.0)
+                : 0.0;
+            return Card(
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: theme.colorScheme.outlineVariant),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 18,
+                          backgroundColor: theme.colorScheme.primaryContainer,
+                          child: Text(
+                            app.appName.isNotEmpty
+                                ? app.appName[0].toUpperCase()
+                                : 'A',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                app.appName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              Text(
+                                'Opened ${app.launchCount} times • ${(pct * 100).toStringAsFixed(1)}%',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          formatDurationShort(app.totalDurationSeconds),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: theme.colorScheme.primary,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: pct,
+                        minHeight: 6,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+      ],
+    );
+  }
+}
+
+class _HeroStatPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _HeroStatPill({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: Colors.white, size: 14),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimelineTab extends StatefulWidget {
+  final DailyActivityReport report;
+
+  const _TimelineTab({required this.report});
+
+  @override
+  State<_TimelineTab> createState() => _TimelineTabState();
+}
+
+class _TimelineTabState extends State<_TimelineTab> {
+  String _filter = 'All';
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final allItems = widget.report.buildTimeline();
+    final filtered = allItems.where((item) {
+      if (_filter == 'Apps' && item.type != TimelineEventType.appSession) {
+        return false;
+      }
+      if (_filter == 'Messages' && item.type != TimelineEventType.message) {
+        return false;
+      }
+      if (_filter == 'Calls' && item.type != TimelineEventType.call) {
+        return false;
+      }
+      if (_query.isNotEmpty) {
+        final q = _query.toLowerCase();
+        return item.title.toLowerCase().contains(q) ||
+            item.subtitle.toLowerCase().contains(q);
+      }
+      return true;
+    }).toList();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+          child: TextField(
+            decoration: InputDecoration(
+              hintText: 'Search apps, contacts, or messages...',
+              prefixIcon: const Icon(Icons.search_rounded),
+              isDense: true,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(
+            children: ['All', 'Apps', 'Messages', 'Calls'].map((f) {
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(f),
+                  selected: _filter == f,
+                  onSelected: (_) => setState(() => _filter = f),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? const _EmptyStateCard(
+                  icon: Icons.history_toggle_off_rounded,
+                  title: 'No timeline events',
+                  subtitle: 'Activity events for this date will appear here.',
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final item = filtered[index];
+                    final (icon, color) = switch (item.type) {
+                      TimelineEventType.appSession => (
+                          Icons.apps_rounded,
+                          theme.colorScheme.primary
+                        ),
+                      TimelineEventType.message => (
+                          Icons.chat_bubble_rounded,
+                          Colors.teal
+                        ),
+                      TimelineEventType.call => (
+                          Icons.call_rounded,
+                          Colors.deepOrange
+                        ),
+                      TimelineEventType.microEvent => (
+                          Icons.bolt_rounded,
+                          Colors.purple
+                        ),
+                    };
+
+                    return Card(
+                      elevation: 0,
+                      margin: const EdgeInsets.only(bottom: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: theme.colorScheme.outlineVariant),
+                      ),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: color.withValues(alpha: 0.12),
+                          child: Icon(icon, color: color, size: 20),
+                        ),
+                        title: Text(
+                          item.title,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          item.subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              DateFormat('hh:mm a').format(item.timestamp),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: color.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                item.badge,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: color,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MessagesTab extends StatefulWidget {
+  final List<MessageLogEntry> messages;
+
+  const _MessagesTab({required this.messages});
+
+  @override
+  State<_MessagesTab> createState() => _MessagesTabState();
+}
+
+class _MessagesTabState extends State<_MessagesTab> {
+  String _selectedApp = 'All';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final apps = <String>{'All', ...widget.messages.map((m) => m.appName)}.toList();
+    if (!apps.contains(_selectedApp)) _selectedApp = 'All';
+
+    final filtered = _selectedApp == 'All'
+        ? widget.messages
+        : widget.messages.where((m) => m.appName == _selectedApp).toList();
+
+    return Column(
+      children: [
+        if (apps.length > 1)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+            child: Row(
+              children: apps.map((app) {
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(app),
+                    selected: _selectedApp == app,
+                    onSelected: (_) => setState(() => _selectedApp = app),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        Expanded(
+          child: filtered.isEmpty
+              ? const _EmptyStateCard(
+                  icon: Icons.mark_chat_unread_outlined,
+                  title: 'No messages logged',
+                  subtitle:
+                      'Incoming notifications from WhatsApp, Messenger, Instagram & SMS will appear here with date and time.',
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final m = filtered[index];
+                    return Card(
+                      elevation: 0,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: theme.colorScheme.outlineVariant),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.secondaryContainer,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        m.appName,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: theme.colorScheme.onSecondaryContainer,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: (m.source == 'Reply' ||
+                                                m.sender.startsWith('You ->'))
+                                            ? Colors.green.withValues(alpha: 0.14)
+                                            : Colors.blue.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        (m.source == 'Reply' ||
+                                                m.sender.startsWith('You ->'))
+                                            ? 'Reply Sent'
+                                            : m.source,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: (m.source == 'Reply' ||
+                                                  m.sender.startsWith('You ->'))
+                                              ? Colors.green.shade800
+                                              : Colors.blue.shade800,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  DateFormat('hh:mm a').format(m.timestamp),
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              m.sender,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              m.message,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CallsTab extends StatelessWidget {
+  final List<CallLogEntry> calls;
+
+  const _CallsTab({required this.calls});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (calls.isEmpty) {
+      return const _EmptyStateCard(
+        icon: Icons.call_outlined,
+        title: 'No call logs for this date',
+        subtitle:
+            'Incoming, outgoing, and missed calls with exact duration will be listed here.',
+      );
+    }
+
+    final totalSeconds = calls.fold(0, (sum, c) => sum + c.durationSeconds);
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Total Calls: ${calls.length}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              Text(
+                'Talk Time: ${formatDurationHuman(totalSeconds)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...calls.map((c) {
+          final (icon, color) = switch (c.callType) {
+            'Incoming' => (Icons.call_received_rounded, Colors.green),
+            'Outgoing' => (Icons.call_made_rounded, Colors.blue),
+            'Missed' => (Icons.call_missed_rounded, Colors.red),
+            _ => (Icons.call_end_rounded, Colors.orange),
+          };
+          return Card(
+            elevation: 0,
+            margin: const EdgeInsets.only(bottom: 10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: theme.colorScheme.outlineVariant),
+            ),
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: color.withValues(alpha: 0.12),
+                child: Icon(icon, color: color),
+              ),
+              title: Text(
+                c.contactName,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text('${c.number} • ${c.callType}'),
+              trailing: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    DateFormat('hh:mm a').format(c.timestamp),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    formatDurationShort(c.durationSeconds),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+class _EmptyStateCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  const _EmptyStateCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 52, color: theme.colorScheme.outline),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -44,7 +44,7 @@ class ConnectViewerSheet extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Open Neha Viewer on your other device and scan this QR code or enter the 6-digit code. Both devices should be on the same Wi-Fi or Hotspot.',
+                'Open Neha Viewer on any device (4G/5G or any Wi-Fi anywhere) and scan this QR code or enter the 6-digit code.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

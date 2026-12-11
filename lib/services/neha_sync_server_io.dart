@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import '../services/activity_service.dart';
+import 'supabase_config.dart';
 
 class NehaSyncServer extends ChangeNotifier {
   static final NehaSyncServer instance = NehaSyncServer._();
@@ -15,6 +18,7 @@ class NehaSyncServer extends ChangeNotifier {
 
   final Random _rng = Random.secure();
   final Set<String> _validTokens = {};
+  final Map<String, String> _uploadedMediaUrls = {};
 
   HttpServer? _httpServer;
   RawDatagramSocket? _udpSocket;
@@ -25,13 +29,18 @@ class NehaSyncServer extends ChangeNotifier {
   String currentCode = '';
   int secondsRemaining = 60;
   String localIp = '0.0.0.0';
+  String deviceId = '';
   int port = serverPort;
   bool isRunning = false;
+  bool cloudSynced = false;
+  int _cloudConnectedCount = 0;
 
-  int get connectedViewers => _validTokens.length;
+  int get connectedViewers =>
+      _cloudConnectedCount > 0 ? _cloudConnectedCount : _validTokens.length;
 
   String get qrPayload => jsonEncode({
         'app': 'neha',
+        'deviceId': deviceId,
         'ip': localIp,
         'port': port,
         'code': currentCode,
@@ -39,6 +48,7 @@ class NehaSyncServer extends ChangeNotifier {
 
   void setDemoMode(bool demo) {
     _demoMode = demo;
+    syncDateReport(DateTime.now());
   }
 
   Future<void> start({
@@ -48,6 +58,7 @@ class NehaSyncServer extends ChangeNotifier {
     _activityService = activityService;
     _demoMode = demoMode;
 
+    await _ensureDeviceId();
     if (currentCode.isEmpty) {
       _rotateCode();
     }
@@ -58,48 +69,49 @@ class NehaSyncServer extends ChangeNotifier {
       if (secondsRemaining <= 0) {
         _rotateCode();
         secondsRemaining = 60;
+        _pushCodeToSupabase();
+      } else if (secondsRemaining % 15 == 0) {
+        _refreshCloudConnectedCount();
       }
       notifyListeners();
     });
 
-    if (isRunning) {
+    if (!isRunning) {
       await _refreshLocalIp();
-      notifyListeners();
-      return;
-    }
+      try {
+        _httpServer = await HttpServer.bind(InternetAddress.anyIPv4, serverPort);
+        isRunning = true;
+        _httpServer!.listen(_handleHttpRequest);
+      } catch (_) {
+        isRunning = false;
+      }
 
-    await _refreshLocalIp();
-
-    try {
-      _httpServer = await HttpServer.bind(InternetAddress.anyIPv4, serverPort);
-      isRunning = true;
-      _httpServer!.listen(_handleHttpRequest);
-    } catch (_) {
-      isRunning = false;
-    }
-
-    try {
-      _udpSocket = await RawDatagramSocket.bind(
-        InternetAddress.anyIPv4,
-        discoveryPort,
-        reuseAddress: true,
-      );
-      _udpSocket!.broadcastEnabled = true;
-      _udpSocket!.listen((event) {
-        if (event == RawSocketEvent.read) {
-          final dg = _udpSocket?.receive();
-          if (dg == null) return;
-          final msg = utf8.decode(dg.data, allowMalformed: true).trim();
-          if (msg == 'NEHA_DISCOVER') {
-            final reply = utf8.encode(
-              jsonEncode({'ip': localIp, 'port': serverPort}),
-            );
-            _udpSocket?.send(reply, dg.address, dg.port);
+      try {
+        _udpSocket = await RawDatagramSocket.bind(
+          InternetAddress.anyIPv4,
+          discoveryPort,
+          reuseAddress: true,
+        );
+        _udpSocket!.broadcastEnabled = true;
+        _udpSocket!.listen((event) {
+          if (event == RawSocketEvent.read) {
+            final dg = _udpSocket?.receive();
+            if (dg == null) return;
+            final msg = utf8.decode(dg.data, allowMalformed: true).trim();
+            if (msg == 'NEHA_DISCOVER') {
+              final reply = utf8.encode(
+                jsonEncode({'ip': localIp, 'port': serverPort}),
+              );
+              _udpSocket?.send(reply, dg.address, dg.port);
+            }
           }
-        }
-      });
-    } catch (_) {}
+        });
+      } catch (_) {}
+    }
 
+    await _pushCodeToSupabase();
+    await _refreshCloudConnectedCount();
+    await syncDateReport(DateTime.now());
     notifyListeners();
   }
 
@@ -116,6 +128,156 @@ class NehaSyncServer extends ChangeNotifier {
   void _rotateCode() {
     final numCode = 100000 + _rng.nextInt(900000);
     currentCode = numCode.toString();
+  }
+
+  Future<void> _ensureDeviceId() async {
+    if (deviceId.isNotEmpty) return;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final file = File('${dir.path}/neha_device_id.txt');
+      if (await file.exists()) {
+        final saved = (await file.readAsString()).trim();
+        if (saved.isNotEmpty) {
+          deviceId = saved;
+          return;
+        }
+      }
+      final generated = 'neha_${DateTime.now().millisecondsSinceEpoch}_${1000 + _rng.nextInt(9000)}';
+      await file.writeAsString(generated);
+      deviceId = generated;
+    } catch (_) {
+      deviceId = 'neha_${100000 + _rng.nextInt(900000)}';
+    }
+  }
+
+  Future<void> _pushCodeToSupabase() async {
+    if (deviceId.isEmpty || currentCode.isEmpty) return;
+    try {
+      final expires =
+          DateTime.now().toUtc().add(const Duration(seconds: 75)).toIso8601String();
+      final res = await http
+          .post(
+            Uri.parse('${SupabaseConfig.url}/rest/v1/neha_devices?on_conflict=device_id'),
+            headers: {
+              ...SupabaseConfig.headers,
+              'Prefer': 'resolution=merge-duplicates,return=minimal',
+            },
+            body: jsonEncode({
+              'device_id': deviceId,
+              'device_name': Platform.localHostname,
+              'pairing_code': currentCode,
+              'code_expires_at': expires,
+              'updated_at': DateTime.now().toUtc().toIso8601String(),
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+      cloudSynced = res.statusCode >= 200 && res.statusCode < 300;
+      notifyListeners();
+    } catch (_) {
+      cloudSynced = false;
+    }
+  }
+
+  Future<void> _refreshCloudConnectedCount() async {
+    if (deviceId.isEmpty) return;
+    try {
+      final res = await http
+          .get(
+            Uri.parse(
+                '${SupabaseConfig.url}/rest/v1/neha_devices?device_id=eq.$deviceId&select=paired_tokens'),
+            headers: SupabaseConfig.headers,
+          )
+          .timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        final list = jsonDecode(res.body) as List<dynamic>;
+        if (list.isNotEmpty) {
+          final tokens = (list.first['paired_tokens'] as List<dynamic>?) ?? [];
+          _cloudConnectedCount = tokens.length;
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> syncDateReport(DateTime date) async {
+    if (deviceId.isEmpty) return;
+    try {
+      final svc = _activityService ?? ActivityService();
+      final report = _demoMode
+          ? svc.generateDemoReport(date)
+          : await svc.getDailyReport(date);
+
+      final reportMap = report.toJson();
+
+      // Upload recovered deleted media files to Supabase Storage so Viewer can show them anywhere
+      final deletedList = (reportMap['deletedItems'] as List<dynamic>?) ?? [];
+      for (final item in deletedList) {
+        if (item is Map<String, dynamic>) {
+          final localPath = item['mediaPath']?.toString();
+          if (localPath != null &&
+              localPath.isNotEmpty &&
+              !localPath.startsWith('http')) {
+            final cloudUrl = await _uploadMediaIfNeeded(localPath);
+            if (cloudUrl != null) {
+              item['mediaPath'] = cloudUrl;
+            }
+          }
+        }
+      }
+
+      final dateStr = DateFormat('yyyy-MM-dd').format(date);
+      await http
+          .post(
+            Uri.parse(
+                '${SupabaseConfig.url}/rest/v1/neha_daily_reports?on_conflict=device_id,date_str'),
+            headers: {
+              ...SupabaseConfig.headers,
+              'Prefer': 'resolution=merge-duplicates,return=minimal',
+            },
+            body: jsonEncode({
+              'device_id': deviceId,
+              'date_str': dateStr,
+              'report_json': reportMap,
+              'updated_at': DateTime.now().toUtc().toIso8601String(),
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  Future<String?> _uploadMediaIfNeeded(String localPath) async {
+    if (_uploadedMediaUrls.containsKey(localPath)) {
+      return _uploadedMediaUrls[localPath];
+    }
+    try {
+      final file = File(localPath);
+      if (!await file.exists()) return null;
+      final bytes = await file.readAsBytes();
+      final fileName = localPath.split(Platform.pathSeparator).last;
+      final objectPath = '$deviceId/$fileName';
+
+      final res = await http
+          .post(
+            Uri.parse(
+                '${SupabaseConfig.url}/storage/v1/object/${SupabaseConfig.mediaBucket}/$objectPath'),
+            headers: {
+              'apikey': SupabaseConfig.publishableKey,
+              'Authorization': 'Bearer ${SupabaseConfig.publishableKey}',
+              'x-upsert': 'true',
+              'Content-Type': 'application/octet-stream',
+            },
+            body: bytes,
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final publicUrl =
+            '${SupabaseConfig.url}/storage/v1/object/public/${SupabaseConfig.mediaBucket}/$objectPath';
+        _uploadedMediaUrls[localPath] = publicUrl;
+        return publicUrl;
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<void> _refreshLocalIp() async {

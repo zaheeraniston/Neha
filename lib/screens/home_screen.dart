@@ -97,6 +97,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _report = report;
       _loading = false;
     });
+    NehaSyncServer.instance.syncDateReport(_selectedDate);
   }
 
   Future<void> _pickDate() async {

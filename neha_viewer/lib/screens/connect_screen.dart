@@ -153,7 +153,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       ),
                       SizedBox(height: 6),
                       Text(
-                        'Enter the 6-digit rotating code or scan the QR code shown inside Neha on your target phone.',
+                        'Enter the 6-digit rotating code or scan the QR code shown inside Neha — works from anywhere on 4G/5G or any Wi-Fi.',
                         style: TextStyle(color: Colors.white70, fontSize: 13.5),
                       ),
                     ],

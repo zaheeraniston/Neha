@@ -9,7 +9,19 @@
     <img src="https://img.shields.io/badge/Storage-100%25%20Local%20SQLite-0D9488?style=for-the-badge" alt="SQLite" />
     <img src="https://img.shields.io/badge/Export-Designer%20A4%20PDF-E11D48?style=for-the-badge" alt="PDF" />
   </p>
+  <p>
+    <a href="https://github.com/zaheeraniston/Neha/releases/latest/download/app-release.apk">
+      <img src="https://img.shields.io/badge/Download%20APK-v1.0.0%20Android-EC4899?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
+    </a>
+  </p>
 </div>
+
+---
+
+## Download Android App
+
+- **Direct APK Download:** [Download Neha v1.0.0 (`app-release.apk`)](https://github.com/zaheeraniston/Neha/releases/latest/download/app-release.apk)
+- **All Releases:** [GitHub Releases](https://github.com/zaheeraniston/Neha/releases)
 
 ---
 

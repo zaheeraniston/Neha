@@ -221,9 +221,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: Container(
                       height: 38,
                       decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest
-                            .withValues(alpha: 0.55),
+                        color: const Color(0xFFFCE7F3),
                         borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFF9A8D4)),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -402,10 +402,11 @@ class _DashboardTab extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
+            gradient: const LinearGradient(
               colors: [
-                theme.colorScheme.primary,
-                const Color(0xFF312E81),
+                Color(0xFFEC4899),
+                Color(0xFFBE185D),
+                Color(0xFF7C3AED),
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
@@ -413,8 +414,8 @@ class _DashboardTab extends StatelessWidget {
             borderRadius: BorderRadius.circular(22),
             boxShadow: [
               BoxShadow(
-                color: theme.colorScheme.primary.withValues(alpha: 0.25),
-                blurRadius: 16,
+                color: const Color(0xFFEC4899).withValues(alpha: 0.30),
+                blurRadius: 18,
                 offset: const Offset(0, 8),
               ),
             ],
@@ -506,16 +507,28 @@ class _DashboardTab extends StatelessWidget {
                 'Grant Usage Access permission or toggle Demo Mode (flask icon) to preview.',
           )
         else
-          ...report.appSummaries.map((app) {
+          ...report.appSummaries.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final app = entry.value;
+            const palette = [
+              Color(0xFFEC4899),
+              Color(0xFF8B5CF6),
+              Color(0xFF0D9488),
+              Color(0xFFF59E0B),
+              Color(0xFF0EA5E9),
+              Color(0xFFF43F5E),
+            ];
+            final appColor = palette[idx % palette.length];
             final pct = totalSec > 0
                 ? (app.totalDurationSeconds / totalSec).clamp(0.0, 1.0)
                 : 0.0;
             return Card(
               elevation: 0,
+              color: Colors.white,
               margin: const EdgeInsets.only(bottom: 10),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(color: theme.colorScheme.outlineVariant),
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: appColor.withValues(alpha: 0.28)),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -525,15 +538,15 @@ class _DashboardTab extends StatelessWidget {
                     Row(
                       children: [
                         CircleAvatar(
-                          radius: 18,
-                          backgroundColor: theme.colorScheme.primaryContainer,
+                          radius: 19,
+                          backgroundColor: appColor.withValues(alpha: 0.14),
                           child: Text(
                             app.appName.isNotEmpty
                                 ? app.appName[0].toUpperCase()
                                 : 'A',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.primary,
+                              color: appColor,
                             ),
                           ),
                         ),
@@ -562,7 +575,7 @@ class _DashboardTab extends StatelessWidget {
                           formatDurationShort(app.totalDurationSeconds),
                           style: TextStyle(
                             fontWeight: FontWeight.w800,
-                            color: theme.colorScheme.primary,
+                            color: appColor,
                             fontSize: 15,
                           ),
                         ),
@@ -570,10 +583,12 @@ class _DashboardTab extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
+                      borderRadius: BorderRadius.circular(6),
                       child: LinearProgressIndicator(
                         value: pct,
-                        minHeight: 6,
+                        minHeight: 7,
+                        backgroundColor: appColor.withValues(alpha: 0.12),
+                        valueColor: AlwaysStoppedAnimation<Color>(appColor),
                       ),
                     ),
                   ],

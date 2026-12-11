@@ -60,9 +60,9 @@ class _SplashScreenState extends State<SplashScreen>
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              Color(0xFF070B14),
-              Color(0xFF1E1B4B),
-              Color(0xFF312E81),
+              Color(0xFF2A0826),
+              Color(0xFF6D1B54),
+              Color(0xFFBE185D),
             ],
           ),
         ),
@@ -80,8 +80,8 @@ class _SplashScreenState extends State<SplashScreen>
                       borderRadius: BorderRadius.circular(28),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFF4F46E5).withValues(alpha: 0.45),
-                          blurRadius: 32,
+                          color: const Color(0xFFF472B6).withValues(alpha: 0.50),
+                          blurRadius: 34,
                           spreadRadius: 2,
                         ),
                       ],
@@ -127,7 +127,7 @@ class _SplashScreenState extends State<SplashScreen>
                       minHeight: 3.5,
                       backgroundColor: Colors.white.withValues(alpha: 0.14),
                       valueColor: const AlwaysStoppedAnimation<Color>(
-                        Color(0xFF22D3EE),
+                        Color(0xFFF9A8D4),
                       ),
                     ),
                   ),

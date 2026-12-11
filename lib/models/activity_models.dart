@@ -338,6 +338,76 @@ class DailyActivityReport {
   List<CallLogEntry> get voipCalls =>
       callLogs.where((c) => c.callSource != 'Phone').toList();
 
+  Map<String, dynamic> toJson() => {
+        'dateStr': dateStr,
+        'totalScreenTimeSeconds': totalScreenTimeSeconds,
+        'appSummaries': appSummaries
+            .map((e) => {
+                  'packageName': e.packageName,
+                  'appName': e.appName,
+                  'totalDurationSeconds': e.totalDurationSeconds,
+                  'launchCount': e.launchCount,
+                  'lastUsedTime': e.lastUsedTime.millisecondsSinceEpoch,
+                })
+            .toList(),
+        'appSessions': appSessions
+            .map((e) => {
+                  'packageName': e.packageName,
+                  'appName': e.appName,
+                  'startTime': e.startTime.millisecondsSinceEpoch,
+                  'endTime': e.endTime.millisecondsSinceEpoch,
+                  'durationSeconds': e.durationSeconds,
+                })
+            .toList(),
+        'callLogs': callLogs
+            .map((e) => {
+                  'id': e.id,
+                  'number': e.number,
+                  'contactName': e.contactName,
+                  'callType': e.callType,
+                  'callSource': e.callSource,
+                  'timestamp': e.timestamp.millisecondsSinceEpoch,
+                  'durationSeconds': e.durationSeconds,
+                })
+            .toList(),
+        'messageLogs': messageLogs
+            .map((e) => {
+                  'id': e.id,
+                  'packageName': e.packageName,
+                  'appName': e.appName,
+                  'sender': e.sender,
+                  'message': e.message,
+                  'conversationTitle': e.conversationTitle,
+                  'source': e.source,
+                  'timestamp': e.timestamp.millisecondsSinceEpoch,
+                  'dateStr': e.dateStr,
+                })
+            .toList(),
+        'activityEvents': activityEvents
+            .map((e) => {
+                  'id': e.id,
+                  'packageName': e.packageName,
+                  'appName': e.appName,
+                  'eventType': e.eventType,
+                  'title': e.title,
+                  'details': e.details,
+                  'timestamp': e.timestamp.millisecondsSinceEpoch,
+                })
+            .toList(),
+        'deletedItems': deletedItems
+            .map((e) => {
+                  'id': e.id,
+                  'packageName': e.packageName,
+                  'appName': e.appName,
+                  'itemType': e.itemType,
+                  'senderOrChat': e.senderOrChat,
+                  'content': e.content,
+                  'mediaPath': e.mediaPath,
+                  'timestamp': e.timestamp.millisecondsSinceEpoch,
+                })
+            .toList(),
+      };
+
   int get totalCallDurationSeconds =>
       callLogs.fold(0, (sum, c) => sum + c.durationSeconds);
 

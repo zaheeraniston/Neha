@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/activity_models.dart';
 import '../services/activity_service.dart';
+import '../services/neha_sync_server.dart';
 import '../widgets/local_media_preview_stub.dart'
     if (dart.library.io) '../widgets/local_media_preview_io.dart';
+import 'connect_viewer_sheet.dart';
 import 'pdf_export_tab.dart';
 import 'permissions_sheet.dart';
 
@@ -47,10 +49,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       messageLogs: const [],
     );
     _loadData();
+    NehaSyncServer.instance.start(
+      activityService: _service,
+      demoMode: _demoMode,
+    );
   }
 
   @override
   void dispose() {
+    NehaSyncServer.instance.stop();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -114,6 +121,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (nextDate.isAfter(todayDate)) return;
     setState(() => _selectedDate = next);
     _loadData();
+    NehaSyncServer.instance.start(
+      activityService: _service,
+      demoMode: _demoMode,
+    );
+  }
+
+  void _openConnectViewerSheet() {
+    NehaSyncServer.instance.setDemoMode(_demoMode);
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const ConnectViewerSheet(),
+    );
   }
 
   void _openPermissionsSheet() {
@@ -166,11 +187,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ],
         ),
         actions: [
+          ListenableBuilder(
+            listenable: NehaSyncServer.instance,
+            builder: (context, _) {
+              final connected = NehaSyncServer.instance.connectedViewers > 0;
+              return IconButton(
+                tooltip: connected
+                    ? 'Viewer Connected (${NehaSyncServer.instance.connectedViewers})'
+                    : 'Connect Neha Viewer (Not Connected)',
+                onPressed: _openConnectViewerSheet,
+                icon: Badge(
+                  isLabelVisible: connected,
+                  backgroundColor: Colors.green,
+                  label: Text('${NehaSyncServer.instance.connectedViewers}'),
+                  child: Icon(
+                    Icons.qr_code_2_rounded,
+                    color: connected ? Colors.green.shade700 : null,
+                  ),
+                ),
+              );
+            },
+          ),
           Tooltip(
             message: _demoMode ? 'Switch to Live Device Data' : 'Preview Demo Data',
             child: IconButton(
               onPressed: () {
                 setState(() => _demoMode = !_demoMode);
+                NehaSyncServer.instance.setDemoMode(_demoMode);
                 _loadData();
               },
               icon: Icon(

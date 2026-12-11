@@ -10,17 +10,21 @@
     <img src="https://img.shields.io/badge/Export-Designer%20A4%20PDF-E11D48?style=for-the-badge" alt="PDF" />
   </p>
   <p>
-    <a href="https://github.com/zaheeraniston/Neha/releases/latest/download/app-release.apk">
-      <img src="https://img.shields.io/badge/Download%20APK-v1.0.0%20Android-EC4899?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
+    <a href="https://github.com/zaheeraniston/Neha/releases/latest/download/neha-app-release.apk">
+      <img src="https://img.shields.io/badge/Download%20Neha%20APK-v1.1.0%20Android-EC4899?style=for-the-badge&logo=android&logoColor=white" alt="Download Neha APK" />
+    </a>
+    <a href="https://github.com/zaheeraniston/Neha/releases/latest/download/neha-viewer-release.apk">
+      <img src="https://img.shields.io/badge/Download%20Neha%20Viewer%20APK-v1.1.0%20Android-8B5CF6?style=for-the-badge&logo=android&logoColor=white" alt="Download Neha Viewer APK" />
     </a>
   </p>
 </div>
 
 ---
 
-## Download Android App
+## Download Android Apps
 
-- **Direct APK Download:** [Download Neha v1.0.0 (`app-release.apk`)](https://github.com/zaheeraniston/Neha/releases/latest/download/app-release.apk)
+- **Neha App (Primary Tracker):** [Download `neha-app-release.apk` (v1.1.0)](https://github.com/zaheeraniston/Neha/releases/latest/download/neha-app-release.apk)
+- **Neha Viewer App (Companion Viewer):** [Download `neha-viewer-release.apk` (v1.1.0)](https://github.com/zaheeraniston/Neha/releases/latest/download/neha-viewer-release.apk)
 - **All Releases:** [GitHub Releases](https://github.com/zaheeraniston/Neha/releases)
 
 ---
@@ -40,7 +44,8 @@
 - **Call Logs & Talk-Time Tracker**: Tracks Incoming, Outgoing, Missed, and Rejected calls with contact names, phone numbers, timestamps, and call durations.
 - **Complete A-to-Z Chronological Timeline**: Unified, searchable, filterable timeline of every app switch, screen, tap, search input, message, reply, and call.
 - **Permanent On-Device History**: Syncs system usage and call logs into local SQLite (`neha_logs.db`) so historical days are never lost even when Android rotates system logs.
-- **1-Tap Designer PDF Export**: Generates multi-page A4 PDF reports with KPI summary cards, usage-share progress bars, call tables, message tables, and the full A-to-Z timeline — filterable by date and app.
+- **1-Tap Designer PDF Export**: Generates multi-page A4 PDF reports with KPI summary cards, usage-share progress bars, call tables, message tables, deleted items, and the full timeline — with instant **Open PDF** support.
+- **Neha Viewer Companion App ([`neha_viewer/`](neha_viewer/))**: Pair via **1-minute rotating 6-digit code** or **QR code** over local Wi-Fi/Hotspot. Stays connected persistently until disconnected from Neha Viewer.
 
 ---
 

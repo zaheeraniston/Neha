@@ -38,6 +38,10 @@ class ActivityService {
     await _channel.invokeMethod('requestIgnoreBatteryOptimization');
   }
 
+  Future<void> openAllFilesSettings() async {
+    await _channel.invokeMethod('openAllFilesSettings');
+  }
+
   Future<void> requestCallAndContactsPermissions() async {
     await _channel.invokeMethod('requestRuntimePermissions');
   }
@@ -63,6 +67,14 @@ class ActivityService {
 
   Future<void> clearMessageLogs() async {
     await _channel.invokeMethod('clearMessageLogs');
+  }
+
+  Future<void> openPdfFile(String path) async {
+    await _channel.invokeMethod('openPdfFile', {'path': path, 'mimeType': 'application/pdf'});
+  }
+
+  Future<void> openLocalFile(String path, {String mimeType = '*/*'}) async {
+    await _channel.invokeMethod('openLocalFile', {'path': path, 'mimeType': mimeType});
   }
 
   /// Generates realistic sample data for previewing the dashboard & PDF report
@@ -153,22 +165,34 @@ class ActivityService {
         number: '+91 98765 43210',
         contactName: 'Rahul Sharma',
         callType: 'Outgoing',
+        callSource: 'Phone',
         timestamp: base.add(const Duration(hours: 10, minutes: 32)),
         durationSeconds: 485,
       ),
       CallLogEntry(
         id: 2,
-        number: '+91 91234 56789',
+        number: 'WhatsApp',
         contactName: 'Priya Verma',
-        callType: 'Incoming',
+        callType: 'Voice Call',
+        callSource: 'WhatsApp',
         timestamp: base.add(const Duration(hours: 13, minutes: 45)),
         durationSeconds: 920,
       ),
       CallLogEntry(
         id: 3,
+        number: 'WhatsApp',
+        contactName: 'Ananya Roy',
+        callType: 'Missed Video',
+        callSource: 'WhatsApp',
+        timestamp: base.add(const Duration(hours: 15, minutes: 10)),
+        durationSeconds: 0,
+      ),
+      CallLogEntry(
+        id: 4,
         number: '+91 99887 76655',
         contactName: 'Office Desk',
         callType: 'Missed',
+        callSource: 'Phone',
         timestamp: base.add(const Duration(hours: 16, minutes: 12)),
         durationSeconds: 0,
       ),
@@ -241,19 +265,40 @@ class ActivityService {
         id: 2,
         packageName: 'com.android.chrome',
         appName: 'Chrome',
-        eventType: 'Typed',
-        title: 'Input in Chrome',
+        eventType: 'Search',
+        title: 'Searched in Chrome',
         details: 'best restaurants near me',
         timestamp: base.add(const Duration(hours: 16, minutes: 42)),
       ),
-      ActivityEventEntry(
+    ];
+
+    final deletedItems = [
+      DeletedItemEntry(
+        id: 1,
+        packageName: 'com.whatsapp',
+        appName: 'WhatsApp',
+        itemType: 'Deleted Message',
+        senderOrChat: 'Rahul Sharma',
+        content: 'Recovered: Meet me at 7 PM instead of 6 PM.',
+        timestamp: base.add(const Duration(hours: 12, minutes: 18)),
+      ),
+      DeletedItemEntry(
+        id: 2,
+        packageName: 'com.whatsapp',
+        appName: 'WhatsApp',
+        itemType: 'Deleted Media',
+        senderOrChat: 'Priya Verma',
+        content: 'Recovered: Photo (01:20 PM) deleted by sender',
+        timestamp: base.add(const Duration(hours: 13, minutes: 25)),
+      ),
+      DeletedItemEntry(
         id: 3,
-        packageName: 'com.google.android.youtube',
-        appName: 'YouTube',
-        eventType: 'Action',
-        title: 'Tapped in YouTube',
-        details: 'Flutter State Management Tutorial',
-        timestamp: base.add(const Duration(hours: 14, minutes: 5)),
+        packageName: 'com.whatsapp',
+        appName: 'WhatsApp',
+        itemType: 'Deleted Chat',
+        senderOrChat: 'Temp Group',
+        content: 'User action: Delete chat',
+        timestamp: base.add(const Duration(hours: 17, minutes: 5)),
       ),
     ];
 
@@ -265,6 +310,7 @@ class ActivityService {
       callLogs: calls,
       messageLogs: messages,
       activityEvents: microEvents,
+      deletedItems: deletedItems,
     );
   }
 }

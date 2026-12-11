@@ -5,8 +5,18 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CallLog
 import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 object CallLogHelper {
+
+    fun syncRecentCallsNow(context: Context) {
+        if (!hasCallLogPermission(context)) return
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val todayStr = sdf.format(Date())
+        getDailyCallLogs(context, todayStr)
+    }
 
     fun hasCallLogPermission(context: Context): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -81,6 +91,7 @@ object CallLogHelper {
                         "number" to number,
                         "contactName" to (if (!cachedName.isNullOrBlank()) cachedName else number),
                         "callType" to callType,
+                        "callSource" to "Phone",
                         "timestamp" to timestamp,
                         "durationSeconds" to duration
                     )
@@ -91,7 +102,8 @@ object CallLogHelper {
                         callType = callType,
                         timestamp = timestamp,
                         durationSeconds = duration,
-                        dateStr = dateStr
+                        dateStr = dateStr,
+                        callSource = "Phone"
                     )
                 }
             }
@@ -99,10 +111,8 @@ object CallLogHelper {
             return NehaDatabaseHelper.getInstance(context).getStoredCallLogsForDate(dateStr)
         }
 
-        return if (result.isNotEmpty()) {
-            result
-        } else {
-            NehaDatabaseHelper.getInstance(context).getStoredCallLogsForDate(dateStr)
-        }
+        // Always return from SQLite so Phone + WhatsApp calls + previously deleted dialer calls are all preserved!
+        val stored = NehaDatabaseHelper.getInstance(context).getStoredCallLogsForDate(dateStr)
+        return if (stored.isNotEmpty()) stored else result
     }
 }

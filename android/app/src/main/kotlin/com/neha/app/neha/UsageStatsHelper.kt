@@ -75,13 +75,21 @@ object UsageStatsHelper {
 
         val ignoredPackages = setOf(
             "com.android.systemui",
-            "android"
+            "android",
+            "com.google.android.apps.nexuslauncher",
+            "com.sec.android.app.launcher",
+            "com.miui.home",
+            "com.oppo.launcher",
+            "com.vivo.launcher",
+            "com.oneplus.launcher",
+            "com.android.launcher",
+            "com.android.launcher3"
         )
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             val pkg = event.packageName ?: continue
-            if (ignoredPackages.contains(pkg)) continue
+            if (ignoredPackages.contains(pkg) || pkg.contains("launcher")) continue
 
             when (event.eventType) {
                 UsageEvents.Event.ACTIVITY_RESUMED,

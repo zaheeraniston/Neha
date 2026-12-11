@@ -10,11 +10,12 @@ class NehaDatabaseHelper(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "neha_logs.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 5
         private const val TABLE_MESSAGES = "message_logs"
         private const val TABLE_APP_SESSIONS = "app_sessions"
         private const val TABLE_CALL_LOGS = "call_logs"
         private const val TABLE_ACTIVITY_EVENTS = "activity_events"
+        private const val TABLE_DELETED_ITEMS = "deleted_items"
 
         @Volatile
         private var instance: NehaDatabaseHelper? = null
@@ -72,6 +73,7 @@ class NehaDatabaseHelper(context: Context) :
                 number TEXT NOT NULL,
                 contact_name TEXT NOT NULL,
                 call_type TEXT NOT NULL,
+                call_source TEXT DEFAULT 'Phone',
                 timestamp INTEGER NOT NULL,
                 duration_seconds INTEGER NOT NULL,
                 date_str TEXT NOT NULL,
@@ -101,15 +103,43 @@ class NehaDatabaseHelper(context: Context) :
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_events_date ON $TABLE_ACTIVITY_EVENTS(date_str, timestamp DESC)"
         )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_DELETED_ITEMS (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                package_name TEXT NOT NULL,
+                app_name TEXT NOT NULL,
+                item_type TEXT NOT NULL,
+                sender_or_chat TEXT NOT NULL,
+                content TEXT NOT NULL,
+                media_path TEXT,
+                timestamp INTEGER NOT NULL,
+                date_str TEXT NOT NULL,
+                dedupe_key TEXT UNIQUE
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_deleted_date ON $TABLE_DELETED_ITEMS(date_str, timestamp DESC)"
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             try {
                 db.execSQL("ALTER TABLE $TABLE_MESSAGES ADD COLUMN source TEXT DEFAULT 'Notification'")
-            } catch (_: Exception) {
-                // Column may already exist
-            }
+            } catch (_: Exception) {}
+        }
+        if (oldVersion < 4) {
+            try {
+                db.execSQL("ALTER TABLE $TABLE_CALL_LOGS ADD COLUMN call_source TEXT DEFAULT 'Phone'")
+            } catch (_: Exception) {}
+        }
+        if (oldVersion < 5) {
+            try {
+                db.execSQL("ALTER TABLE $TABLE_DELETED_ITEMS ADD COLUMN media_path TEXT")
+            } catch (_: Exception) {}
         }
         onCreate(db)
     }
@@ -145,6 +175,25 @@ class NehaDatabaseHelper(context: Context) :
         )
     }
 
+    fun findLatestMessageForSender(packageName: String, senderOrChat: String): String? {
+        val cursor = readableDatabase.query(
+            TABLE_MESSAGES,
+            arrayOf("message"),
+            "package_name = ? AND (sender = ? OR conversation_title = ?) AND message NOT LIKE '%deleted%'",
+            arrayOf(packageName, senderOrChat, senderOrChat),
+            null,
+            null,
+            "timestamp DESC",
+            "1"
+        )
+        cursor.use {
+            if (it.moveToFirst()) {
+                return it.getString(0)
+            }
+        }
+        return null
+    }
+
     fun insertAppSession(
         packageName: String,
         appName: String,
@@ -177,13 +226,15 @@ class NehaDatabaseHelper(context: Context) :
         callType: String,
         timestamp: Long,
         durationSeconds: Long,
-        dateStr: String
+        dateStr: String,
+        callSource: String = "Phone"
     ) {
-        val dedupeKey = "$number|$callType|$timestamp|$durationSeconds"
+        val dedupeKey = "$callSource|$number|$callType|${timestamp / 2000L}|$durationSeconds"
         val values = ContentValues().apply {
             put("number", number)
             put("contact_name", contactName)
             put("call_type", callType)
+            put("call_source", callSource)
             put("timestamp", timestamp)
             put("duration_seconds", durationSeconds)
             put("date_str", dateStr)
@@ -226,33 +277,35 @@ class NehaDatabaseHelper(context: Context) :
         )
     }
 
-    fun getActivityEventsForDate(dateStr: String): List<Map<String, Any>> {
-        val result = mutableListOf<Map<String, Any>>()
-        val cursor = readableDatabase.query(
-            TABLE_ACTIVITY_EVENTS,
-            arrayOf("id", "package_name", "app_name", "event_type", "title", "details", "timestamp"),
-            "date_str = ?",
-            arrayOf(dateStr),
-            null,
-            null,
-            "timestamp DESC"
-        )
-        cursor.use {
-            while (it.moveToNext()) {
-                result.add(
-                    mapOf(
-                        "id" to it.getLong(0),
-                        "packageName" to it.getString(1),
-                        "appName" to it.getString(2),
-                        "eventType" to it.getString(3),
-                        "title" to it.getString(4),
-                        "details" to it.getString(5),
-                        "timestamp" to it.getLong(6)
-                    )
-                )
-            }
+    fun insertDeletedItem(
+        packageName: String,
+        appName: String,
+        itemType: String,
+        senderOrChat: String,
+        content: String,
+        timestamp: Long,
+        dateStr: String,
+        mediaPath: String? = null
+    ) {
+        val bucket = timestamp / 5000L
+        val dedupeKey = "$packageName|$itemType|$senderOrChat|$content|$bucket"
+        val values = ContentValues().apply {
+            put("package_name", packageName)
+            put("app_name", appName)
+            put("item_type", itemType)
+            put("sender_or_chat", senderOrChat)
+            put("content", content)
+            put("media_path", mediaPath)
+            put("timestamp", timestamp)
+            put("date_str", dateStr)
+            put("dedupe_key", dedupeKey)
         }
-        return result
+        writableDatabase.insertWithOnConflict(
+            TABLE_DELETED_ITEMS,
+            null,
+            values,
+            SQLiteDatabase.CONFLICT_IGNORE
+        )
     }
 
     fun getMessagesForDate(dateStr: String): List<Map<String, Any?>> {
@@ -327,7 +380,7 @@ class NehaDatabaseHelper(context: Context) :
         val result = mutableListOf<Map<String, Any>>()
         val cursor = readableDatabase.query(
             TABLE_CALL_LOGS,
-            arrayOf("id", "number", "contact_name", "call_type", "timestamp", "duration_seconds"),
+            arrayOf("id", "number", "contact_name", "call_type", "call_source", "timestamp", "duration_seconds"),
             "date_str = ?",
             arrayOf(dateStr),
             null,
@@ -342,8 +395,68 @@ class NehaDatabaseHelper(context: Context) :
                         "number" to it.getString(1),
                         "contactName" to it.getString(2),
                         "callType" to it.getString(3),
-                        "timestamp" to it.getLong(4),
-                        "durationSeconds" to it.getLong(5)
+                        "callSource" to (it.getString(4) ?: "Phone"),
+                        "timestamp" to it.getLong(5),
+                        "durationSeconds" to it.getLong(6)
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    fun getActivityEventsForDate(dateStr: String): List<Map<String, Any>> {
+        val result = mutableListOf<Map<String, Any>>()
+        val cursor = readableDatabase.query(
+            TABLE_ACTIVITY_EVENTS,
+            arrayOf("id", "package_name", "app_name", "event_type", "title", "details", "timestamp"),
+            "date_str = ?",
+            arrayOf(dateStr),
+            null,
+            null,
+            "timestamp DESC"
+        )
+        cursor.use {
+            while (it.moveToNext()) {
+                result.add(
+                    mapOf(
+                        "id" to it.getLong(0),
+                        "packageName" to it.getString(1),
+                        "appName" to it.getString(2),
+                        "eventType" to it.getString(3),
+                        "title" to it.getString(4),
+                        "details" to it.getString(5),
+                        "timestamp" to it.getLong(6)
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    fun getDeletedItemsForDate(dateStr: String): List<Map<String, Any?>> {
+        val result = mutableListOf<Map<String, Any?>>()
+        val cursor = readableDatabase.query(
+            TABLE_DELETED_ITEMS,
+            arrayOf("id", "package_name", "app_name", "item_type", "sender_or_chat", "content", "media_path", "timestamp"),
+            "date_str = ?",
+            arrayOf(dateStr),
+            null,
+            null,
+            "timestamp DESC"
+        )
+        cursor.use {
+            while (it.moveToNext()) {
+                result.add(
+                    mapOf(
+                        "id" to it.getLong(0),
+                        "packageName" to it.getString(1),
+                        "appName" to it.getString(2),
+                        "itemType" to it.getString(3),
+                        "senderOrChat" to it.getString(4),
+                        "content" to it.getString(5),
+                        "mediaPath" to it.getString(6),
+                        "timestamp" to it.getLong(7)
                     )
                 )
             }

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/activity_models.dart';
 import '../services/activity_service.dart';
+import '../widgets/local_media_preview_stub.dart'
+    if (dart.library.io) '../widgets/local_media_preview_io.dart';
 import 'pdf_export_tab.dart';
 import 'permissions_sheet.dart';
 
@@ -156,8 +158,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19),
                 ),
                 Text(
-                  'Daily Activity & Logs',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400),
+                  'by Zaheer • Neurox Technology',
+                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500),
                 ),
               ],
             ),
@@ -294,11 +296,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         report: _report,
                         permissions: _permissions,
                         onOpenPermissions: _openPermissionsSheet,
-                        onExportPdf: () => setState(() => _currentTab = 4),
+                        onExportPdf: () => setState(() => _currentTab = 5),
                       ),
                       _TimelineTab(report: _report),
                       _MessagesTab(messages: _report.messageLogs),
                       _CallsTab(calls: _report.callLogs),
+                      _DeletedTab(deletedItems: _report.deletedItems),
                       PdfExportTab(
                         report: _report,
                         selectedDate: _selectedDate,
@@ -311,6 +314,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentTab,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         onDestinationSelected: (idx) => setState(() => _currentTab = idx),
         destinations: const [
           NavigationDestination(
@@ -326,12 +330,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           NavigationDestination(
             icon: Icon(Icons.chat_bubble_outline_rounded),
             selectedIcon: Icon(Icons.chat_bubble_rounded),
-            label: 'Messages',
+            label: 'Msgs',
           ),
           NavigationDestination(
             icon: Icon(Icons.call_outlined),
             selectedIcon: Icon(Icons.call_rounded),
             label: 'Calls',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.delete_sweep_outlined),
+            selectedIcon: Icon(Icons.delete_sweep_rounded),
+            label: 'Deleted',
           ),
           NavigationDestination(
             icon: Icon(Icons.picture_as_pdf_outlined),
@@ -447,21 +456,25 @@ class _DashboardTab extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   _HeroStatPill(
                     icon: Icons.apps_rounded,
                     label: '${report.appSummaries.length} Apps',
                   ),
-                  const SizedBox(width: 8),
                   _HeroStatPill(
                     icon: Icons.chat_rounded,
                     label: '${report.messageLogs.length} Msgs',
                   ),
-                  const SizedBox(width: 8),
                   _HeroStatPill(
                     icon: Icons.call_rounded,
                     label: '${report.callLogs.length} Calls',
+                  ),
+                  _HeroStatPill(
+                    icon: Icons.delete_sweep_rounded,
+                    label: '${report.deletedItems.length} Deleted',
                   ),
                 ],
               ),
@@ -633,6 +646,9 @@ class _TimelineTabState extends State<_TimelineTab> {
       if (_filter == 'Calls' && item.type != TimelineEventType.call) {
         return false;
       }
+      if (_filter == 'Deleted' && item.type != TimelineEventType.deleted) {
+        return false;
+      }
       if (_query.isNotEmpty) {
         final q = _query.toLowerCase();
         return item.title.toLowerCase().contains(q) ||
@@ -661,7 +677,7 @@ class _TimelineTabState extends State<_TimelineTab> {
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           child: Row(
-            children: ['All', 'Apps', 'Messages', 'Calls'].map((f) {
+            children: ['All', 'Apps', 'Messages', 'Calls', 'Deleted'].map((f) {
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: ChoiceChip(
@@ -699,8 +715,12 @@ class _TimelineTabState extends State<_TimelineTab> {
                           Colors.deepOrange
                         ),
                       TimelineEventType.microEvent => (
-                          Icons.bolt_rounded,
+                          Icons.search_rounded,
                           Colors.purple
+                        ),
+                      TimelineEventType.deleted => (
+                          Icons.delete_forever_rounded,
+                          Colors.red
                         ),
                     };
 
@@ -920,28 +940,72 @@ class _MessagesTabState extends State<_MessagesTab> {
   }
 }
 
-class _CallsTab extends StatelessWidget {
+class _CallsTab extends StatefulWidget {
   final List<CallLogEntry> calls;
 
   const _CallsTab({required this.calls});
 
   @override
+  State<_CallsTab> createState() => _CallsTabState();
+}
+
+class _CallsTabState extends State<_CallsTab> {
+  String _sourceFilter = 'All';
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    if (calls.isEmpty) {
+    if (widget.calls.isEmpty) {
       return const _EmptyStateCard(
         icon: Icons.call_outlined,
         title: 'No call logs for this date',
         subtitle:
-            'Incoming, outgoing, and missed calls with exact duration will be listed here.',
+            'Phone calls and WhatsApp voice/video calls with exact duration are saved permanently here.',
       );
     }
 
-    final totalSeconds = calls.fold(0, (sum, c) => sum + c.durationSeconds);
+    final phoneCalls =
+        widget.calls.where((c) => c.callSource == 'Phone').toList();
+    final whatsappCalls =
+        widget.calls.where((c) => c.callSource != 'Phone').toList();
+
+    final filtered = switch (_sourceFilter) {
+      'Phone' => phoneCalls,
+      'WhatsApp' => whatsappCalls,
+      _ => widget.calls,
+    };
+
+    final totalSeconds =
+        filtered.fold(0, (sum, c) => sum + c.durationSeconds);
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ChoiceChip(
+                label: Text('All (${widget.calls.length})'),
+                selected: _sourceFilter == 'All',
+                onSelected: (_) => setState(() => _sourceFilter = 'All'),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: Text('Phone Calls (${phoneCalls.length})'),
+                selected: _sourceFilter == 'Phone',
+                onSelected: (_) => setState(() => _sourceFilter = 'Phone'),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: Text('WhatsApp / App (${whatsappCalls.length})'),
+                selected: _sourceFilter == 'WhatsApp',
+                onSelected: (_) => setState(() => _sourceFilter = 'WhatsApp'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -952,7 +1016,7 @@ class _CallsTab extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Total Calls: ${calls.length}',
+                'Saved Calls: ${filtered.length}',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               Text(
@@ -966,12 +1030,22 @@ class _CallsTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        ...calls.map((c) {
+        ...filtered.map((c) {
+          final isWhatsApp = c.callSource != 'Phone';
           final (icon, color) = switch (c.callType) {
-            'Incoming' => (Icons.call_received_rounded, Colors.green),
-            'Outgoing' => (Icons.call_made_rounded, Colors.blue),
-            'Missed' => (Icons.call_missed_rounded, Colors.red),
-            _ => (Icons.call_end_rounded, Colors.orange),
+            'Incoming' || 'Incoming Voice' || 'Incoming Video' => (
+                Icons.call_received_rounded,
+                Colors.green
+              ),
+            'Outgoing' || 'Outgoing Voice' || 'Outgoing Video' => (
+                Icons.call_made_rounded,
+                Colors.blue
+              ),
+            'Missed' || 'Missed Voice' || 'Missed Video' => (
+                Icons.call_missed_rounded,
+                Colors.red
+              ),
+            _ => (Icons.call_rounded, isWhatsApp ? Colors.teal : Colors.orange),
           };
           return Card(
             elevation: 0,
@@ -985,9 +1059,36 @@ class _CallsTab extends StatelessWidget {
                 backgroundColor: color.withValues(alpha: 0.12),
                 child: Icon(icon, color: color),
               ),
-              title: Text(
-                c.contactName,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      c.contactName,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: isWhatsApp
+                          ? Colors.teal.withValues(alpha: 0.14)
+                          : Colors.indigo.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      c.callSource,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: isWhatsApp
+                            ? Colors.teal.shade800
+                            : Colors.indigo.shade800,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               subtitle: Text('${c.number} • ${c.callType}'),
               trailing: Column(
@@ -996,7 +1097,10 @@ class _CallsTab extends StatelessWidget {
                 children: [
                   Text(
                     DateFormat('hh:mm a').format(c.timestamp),
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -1012,6 +1116,150 @@ class _CallsTab extends StatelessWidget {
             ),
           );
         }),
+      ],
+    );
+  }
+}
+
+class _DeletedTab extends StatefulWidget {
+  final List<DeletedItemEntry> deletedItems;
+
+  const _DeletedTab({required this.deletedItems});
+
+  @override
+  State<_DeletedTab> createState() => _DeletedTabState();
+}
+
+class _DeletedTabState extends State<_DeletedTab> {
+  String _filter = 'All';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final filtered = switch (_filter) {
+      'Messages' => widget.deletedItems
+          .where((d) => d.itemType.toLowerCase().contains('message'))
+          .toList(),
+      'Media' => widget.deletedItems
+          .where((d) => d.itemType.toLowerCase().contains('media'))
+          .toList(),
+      'Chats' => widget.deletedItems
+          .where((d) => d.itemType.toLowerCase().contains('chat'))
+          .toList(),
+      _ => widget.deletedItems,
+    };
+
+    return Column(
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+          child: Row(
+            children: ['All', 'Messages', 'Media', 'Chats'].map((f) {
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(f),
+                  selected: _filter == f,
+                  onSelected: (_) => setState(() => _filter = f),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? const _EmptyStateCard(
+                  icon: Icons.delete_sweep_outlined,
+                  title: 'No deleted items logged',
+                  subtitle:
+                      'Deleted WhatsApp messages, deleted media, and deleted/cleared chats will be recovered & shown here.',
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final d = filtered[index];
+                    return Card(
+                      elevation: 0,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      color: Colors.red.withValues(alpha: 0.04),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(
+                          color: Colors.red.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.red.shade100,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        d.itemType,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.red.shade900,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      d.appName,
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(fontWeight: FontWeight.w700),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  DateFormat('hh:mm a').format(d.timestamp),
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              d.senderOrChat,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              d.content,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                            if (d.mediaPath != null && d.mediaPath!.isNotEmpty)
+                              buildLocalMediaPreview(
+                                context,
+                                d.mediaPath!,
+                                onOpenFile: () {
+                                  ActivityService().openLocalFile(d.mediaPath!);
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
       ],
     );
   }

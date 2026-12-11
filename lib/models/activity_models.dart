@@ -7,6 +7,7 @@ class PermissionStatusModel {
   final bool callLog;
   final bool contacts;
   final bool batteryOptimization;
+  final bool storageAccess;
 
   const PermissionStatusModel({
     required this.usageStats,
@@ -15,6 +16,7 @@ class PermissionStatusModel {
     required this.callLog,
     required this.contacts,
     required this.batteryOptimization,
+    this.storageAccess = false,
   });
 
   factory PermissionStatusModel.fromMap(Map<dynamic, dynamic> map) {
@@ -25,10 +27,11 @@ class PermissionStatusModel {
       callLog: map['callLog'] == true,
       contacts: map['contacts'] == true,
       batteryOptimization: map['batteryOptimization'] == true,
+      storageAccess: map['storageAccess'] == true,
     );
   }
 
-  static const int totalPermissions = 6;
+  static const int totalPermissions = 7;
 
   bool get allGranted =>
       usageStats &&
@@ -36,7 +39,8 @@ class PermissionStatusModel {
       accessibility &&
       callLog &&
       contacts &&
-      batteryOptimization;
+      batteryOptimization &&
+      storageAccess;
 
   int get grantedCount =>
       (usageStats ? 1 : 0) +
@@ -44,7 +48,8 @@ class PermissionStatusModel {
       (accessibility ? 1 : 0) +
       (callLog ? 1 : 0) +
       (contacts ? 1 : 0) +
-      (batteryOptimization ? 1 : 0);
+      (batteryOptimization ? 1 : 0) +
+      (storageAccess ? 1 : 0);
 }
 
 class AppUsageSummary {
@@ -110,6 +115,7 @@ class CallLogEntry {
   final String number;
   final String contactName;
   final String callType;
+  final String callSource;
   final DateTime timestamp;
   final int durationSeconds;
 
@@ -118,6 +124,7 @@ class CallLogEntry {
     required this.number,
     required this.contactName,
     required this.callType,
+    this.callSource = 'Phone',
     required this.timestamp,
     required this.durationSeconds,
   });
@@ -128,6 +135,7 @@ class CallLogEntry {
       number: (map['number'] ?? 'Unknown').toString(),
       contactName: (map['contactName'] ?? 'Unknown').toString(),
       callType: (map['callType'] ?? 'Incoming').toString(),
+      callSource: (map['callSource'] ?? 'Phone').toString(),
       timestamp: DateTime.fromMillisecondsSinceEpoch(
         (map['timestamp'] as num?)?.toInt() ?? 0,
       ),
@@ -210,7 +218,44 @@ class ActivityEventEntry {
   }
 }
 
-enum TimelineEventType { appSession, message, call, microEvent }
+class DeletedItemEntry {
+  final int id;
+  final String packageName;
+  final String appName;
+  final String itemType;
+  final String senderOrChat;
+  final String content;
+  final String? mediaPath;
+  final DateTime timestamp;
+
+  const DeletedItemEntry({
+    required this.id,
+    required this.packageName,
+    required this.appName,
+    required this.itemType,
+    required this.senderOrChat,
+    required this.content,
+    this.mediaPath,
+    required this.timestamp,
+  });
+
+  factory DeletedItemEntry.fromMap(Map<dynamic, dynamic> map) {
+    return DeletedItemEntry(
+      id: (map['id'] as num?)?.toInt() ?? 0,
+      packageName: (map['packageName'] ?? '').toString(),
+      appName: (map['appName'] ?? 'WhatsApp').toString(),
+      itemType: (map['itemType'] ?? 'Deleted Message').toString(),
+      senderOrChat: (map['senderOrChat'] ?? 'Unknown').toString(),
+      content: (map['content'] ?? '').toString(),
+      mediaPath: map['mediaPath']?.toString(),
+      timestamp: DateTime.fromMillisecondsSinceEpoch(
+        (map['timestamp'] as num?)?.toInt() ?? 0,
+      ),
+    );
+  }
+}
+
+enum TimelineEventType { appSession, message, call, microEvent, deleted }
 
 class TimelineItem {
   final TimelineEventType type;
@@ -242,6 +287,7 @@ class DailyActivityReport {
   final List<CallLogEntry> callLogs;
   final List<MessageLogEntry> messageLogs;
   final List<ActivityEventEntry> activityEvents;
+  final List<DeletedItemEntry> deletedItems;
 
   const DailyActivityReport({
     required this.dateStr,
@@ -251,6 +297,7 @@ class DailyActivityReport {
     required this.callLogs,
     required this.messageLogs,
     this.activityEvents = const [],
+    this.deletedItems = const [],
   });
 
   factory DailyActivityReport.fromMap(Map<dynamic, dynamic> map) {
@@ -259,6 +306,7 @@ class DailyActivityReport {
     final callsRaw = (map['callLogs'] as List<dynamic>?) ?? const [];
     final msgsRaw = (map['messageLogs'] as List<dynamic>?) ?? const [];
     final eventsRaw = (map['activityEvents'] as List<dynamic>?) ?? const [];
+    final deletedRaw = (map['deletedItems'] as List<dynamic>?) ?? const [];
 
     return DailyActivityReport(
       dateStr: (map['dateStr'] ?? '').toString(),
@@ -278,8 +326,17 @@ class DailyActivityReport {
       activityEvents: eventsRaw
           .map((e) => ActivityEventEntry.fromMap(e as Map<dynamic, dynamic>))
           .toList(),
+      deletedItems: deletedRaw
+          .map((e) => DeletedItemEntry.fromMap(e as Map<dynamic, dynamic>))
+          .toList(),
     );
   }
+
+  List<CallLogEntry> get phoneCalls =>
+      callLogs.where((c) => c.callSource == 'Phone').toList();
+
+  List<CallLogEntry> get voipCalls =>
+      callLogs.where((c) => c.callSource != 'Phone').toList();
 
   int get totalCallDurationSeconds =>
       callLogs.fold(0, (sum, c) => sum + c.durationSeconds);
@@ -351,17 +408,36 @@ class DailyActivityReport {
     }
 
     for (final c in callLogs) {
-      if (appFilter != null && appFilter != 'Phone Calls') continue;
+      if (appFilter != null &&
+          appFilter != 'Phone Calls' &&
+          appFilter != c.callSource) {
+        continue;
+      }
       items.add(
         TimelineItem(
           type: TimelineEventType.call,
           timestamp: c.timestamp,
-          title: '${c.callType} Call • ${c.contactName}',
+          title: '${c.callSource} ${c.callType} • ${c.contactName}',
           subtitle: '${c.number} • Duration: ${formatDurationShort(c.durationSeconds)}',
-          badge: c.callType,
-          appName: 'Phone Calls',
+          badge: c.callSource == 'Phone' ? c.callType : c.callSource,
+          appName: c.callSource == 'Phone' ? 'Phone Calls' : c.callSource,
           packageName: 'com.android.dialer',
           durationSeconds: c.durationSeconds,
+        ),
+      );
+    }
+
+    for (final d in deletedItems) {
+      if (appFilter != null && d.appName != appFilter) continue;
+      items.add(
+        TimelineItem(
+          type: TimelineEventType.deleted,
+          timestamp: d.timestamp,
+          title: '${d.appName} • ${d.itemType} (${d.senderOrChat})',
+          subtitle: d.content,
+          badge: 'Deleted',
+          appName: d.appName,
+          packageName: d.packageName,
         ),
       );
     }
@@ -378,7 +454,7 @@ class DailyActivityReport {
         totalScreenTimeSeconds: 0,
         appSummaries: const [],
         appSessions: const [],
-        callLogs: callLogs,
+        callLogs: phoneCalls,
         messageLogs: const [],
       );
     }
@@ -390,6 +466,10 @@ class DailyActivityReport {
         messageLogs.where((m) => m.appName == appName).toList();
     final filteredEvents =
         activityEvents.where((e) => e.appName == appName).toList();
+    final filteredDeleted =
+        deletedItems.where((d) => d.appName == appName).toList();
+    final filteredVoipCalls =
+        callLogs.where((c) => c.callSource == appName).toList();
     final totalSec =
         filteredSummaries.fold(0, (sum, s) => sum + s.totalDurationSeconds);
 
@@ -398,9 +478,10 @@ class DailyActivityReport {
       totalScreenTimeSeconds: totalSec,
       appSummaries: filteredSummaries,
       appSessions: filteredSessions,
-      callLogs: const [],
+      callLogs: filteredVoipCalls,
       messageLogs: filteredMessages,
       activityEvents: filteredEvents,
+      deletedItems: filteredDeleted,
     );
   }
 }

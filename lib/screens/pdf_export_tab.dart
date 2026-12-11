@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import '../models/activity_models.dart';
+import '../services/activity_service.dart';
 import '../services/pdf_report_service.dart';
 import '../services/pdf_saver_stub.dart'
     if (dart.library.io) '../services/pdf_saver_io.dart';
@@ -23,8 +25,10 @@ class PdfExportTab extends StatefulWidget {
 }
 
 class _PdfExportTabState extends State<PdfExportTab> {
+  final ActivityService _activityService = ActivityService();
   String _selectedAppFilter = 'All Apps';
   bool _saving = false;
+  String? _lastSavedPath;
 
   @override
   Widget build(BuildContext context) {
@@ -88,7 +92,10 @@ class _PdfExportTabState extends State<PdfExportTab> {
                           .toList(),
                       onChanged: (val) {
                         if (val != null) {
-                          setState(() => _selectedAppFilter = val);
+                          setState(() {
+                            _selectedAppFilter = val;
+                            _lastSavedPath = null;
+                          });
                         }
                       },
                     ),
@@ -100,9 +107,7 @@ class _PdfExportTabState extends State<PdfExportTab> {
                 children: [
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: _saving
-                          ? null
-                          : () => _saveToDevice(fileName),
+                      onPressed: _saving ? null : () => _saveToDevice(fileName),
                       icon: _saving
                           ? const SizedBox(
                               width: 16,
@@ -110,7 +115,7 @@ class _PdfExportTabState extends State<PdfExportTab> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.download_rounded),
-                      label: Text(_saving ? 'Saving...' : 'Save PDF'),
+                      label: Text(_saving ? 'Downloading...' : 'Download PDF'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -133,6 +138,35 @@ class _PdfExportTabState extends State<PdfExportTab> {
                   ),
                 ],
               ),
+              if (_lastSavedPath != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.green.withValues(alpha: 0.4)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_rounded,
+                          color: Colors.green.shade700, size: 20),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'PDF Downloaded',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => _openSavedPdf(fileName),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: const Text('Open'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -165,22 +199,53 @@ class _PdfExportTabState extends State<PdfExportTab> {
       final savedPath = await savePdfBytes(bytes, fileName);
 
       if (!mounted) return;
+      setState(() => _lastSavedPath = savedPath);
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('PDF saved: $savedPath'),
+          content: const Text('PDF Downloaded successfully'),
           behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: 'Open',
+            onPressed: () => _openSavedPdf(fileName),
+          ),
         ),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to save PDF: $e'),
+          content: Text('Failed to download PDF: $e'),
           behavior: SnackBarBehavior.floating,
         ),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _openSavedPdf(String fileName) async {
+    final path = _lastSavedPath;
+    if (path == null) return;
+    if (kIsWeb) {
+      final bytes = await PdfReportService.generateDailyPdf(
+        report: widget.report,
+        selectedDate: widget.selectedDate,
+        appFilter: _selectedAppFilter,
+      );
+      await Printing.sharePdf(bytes: bytes, filename: fileName);
+      return;
+    }
+    try {
+      await _activityService.openPdfFile(path);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not open PDF: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 }

@@ -108,6 +108,17 @@ class PermissionsSheet extends StatelessWidget {
               await activityService.requestIgnoreBatteryOptimization();
             },
           ),
+          const SizedBox(height: 10),
+          _PermissionTile(
+            icon: Icons.folder_copy_outlined,
+            title: 'Deleted Media Recovery (All Files)',
+            subtitle:
+                'Automatically backs up WhatsApp photos, videos & voice notes so deleted media still shows inside Neha.',
+            granted: permissions.storageAccess,
+            onTap: () async {
+              await activityService.openAllFilesSettings();
+            },
+          ),
           const SizedBox(height: 18),
           SizedBox(
             width: double.infinity,
@@ -118,6 +129,17 @@ class PermissionsSheet extends StatelessWidget {
               },
               icon: const Icon(Icons.check_circle_outline),
               label: const Text('Done & Refresh'),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Center(
+            child: Text(
+              'Developed by Zaheer • Founder of Neurox Technology',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

@@ -31,6 +31,14 @@ class NehaAccessibilityService : AccessibilityService() {
         "com.snapchat.android"
     )
 
+    private val searchPackages = setOf(
+        "com.android.chrome",
+        "com.google.android.youtube",
+        "com.google.android.googlequicksearchbox",
+        "org.mozilla.firefox",
+        "com.microsoft.emmx"
+    )
+
     companion object {
         fun isAccessibilityEnabled(context: Context): Boolean {
             val expected = ComponentName(context, NehaAccessibilityService::class.java)
@@ -43,13 +51,25 @@ class NehaAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun isIgnoredSystemOrLauncher(pkg: String): Boolean {
+        if (pkg == applicationContext.packageName ||
+            pkg == "com.android.systemui" ||
+            pkg == "android" ||
+            pkg.contains("launcher") ||
+            pkg == "com.miui.home" ||
+            pkg == "com.huawei.android.launcher" ||
+            pkg == "com.oppo.launcher" ||
+            pkg == "com.vivo.launcher"
+        ) {
+            return true
+        }
+        return false
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
-        if (pkg == applicationContext.packageName ||
-            pkg == "com.android.systemui" ||
-            pkg == "android"
-        ) {
+        if (isIgnoredSystemOrLauncher(pkg)) {
             return
         }
 
@@ -58,18 +78,7 @@ class NehaAccessibilityService : AccessibilityService() {
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                handleAppSwitch(pkg, appName, now)
-                val screenName = event.className?.toString()?.substringAfterLast('.') ?: ""
-                if (screenName.isNotEmpty() && !screenName.startsWith("FrameLayout")) {
-                    logActivityEvent(
-                        pkg = pkg,
-                        appName = appName,
-                        eventType = "Screen",
-                        title = "Opened $appName ($screenName)",
-                        details = extractChatTitle(rootInActiveWindow) ?: "Screen active",
-                        timestamp = now
-                    )
-                }
+                handleAppSwitch(pkg, now)
                 if (messagingPackages.contains(pkg)) {
                     scanMessagingWindow(pkg, appName, now)
                 }
@@ -81,7 +90,6 @@ class NehaAccessibilityService : AccessibilityService() {
                 val isPlaceholder = isInputPlaceholder(text)
 
                 if (messagingPackages.contains(pkg)) {
-                    // If user had typed a message and the input just cleared -> message was sent!
                     if ((text.isEmpty() || isPlaceholder) &&
                         lastTypedPkg == pkg &&
                         lastTypedText.isNotEmpty() &&
@@ -94,13 +102,12 @@ class NehaAccessibilityService : AccessibilityService() {
                         lastTypedPkg = pkg
                         lastTypedTime = now
                     }
-                } else if (text.length >= 3 && !isPlaceholder) {
-                    // Capture searches / URLs / text inputs in other apps (e.g. Chrome, YouTube)
+                } else if (searchPackages.contains(pkg) && text.length >= 3 && !isPlaceholder) {
                     logActivityEvent(
                         pkg = pkg,
                         appName = appName,
-                        eventType = "Typed",
-                        title = "Input in $appName",
+                        eventType = "Search",
+                        title = "Searched in $appName",
                         details = text.take(180),
                         timestamp = now
                     )
@@ -111,32 +118,52 @@ class NehaAccessibilityService : AccessibilityService() {
                 val desc = event.contentDescription?.toString()?.trim().orEmpty()
                 val txt = event.text?.joinToString(" ")?.trim().orEmpty()
                 val resId = event.source?.viewIdResourceName?.lowercase(Locale.US).orEmpty()
-
                 val lowerCombined = "${desc.lowercase(Locale.US)} ${txt.lowercase(Locale.US)} $resId"
 
-                if (messagingPackages.contains(pkg) &&
-                    lastTypedText.isNotEmpty() &&
-                    (lowerCombined.contains("send") || lowerCombined.contains("reply"))
-                ) {
-                    recordSentReply(pkg, appName, lastTypedText, now)
-                    lastTypedText = ""
-                } else {
-                    val label = if (txt.isNotEmpty()) txt else desc
-                    if (label.length in 2..80 && !isUiNoise(label)) {
-                        logActivityEvent(
-                            pkg = pkg,
-                            appName = appName,
-                            eventType = "Action",
-                            title = "Tapped in $appName",
-                            details = label,
-                            timestamp = now
-                        )
+                if (messagingPackages.contains(pkg)) {
+                    if (lastTypedText.isNotEmpty() &&
+                        (lowerCombined.contains("send") || lowerCombined.contains("reply"))
+                    ) {
+                        recordSentReply(pkg, appName, lastTypedText, now)
+                        lastTypedText = ""
+                    } else {
+                        val label = (if (txt.isNotEmpty()) txt else desc).lowercase(Locale.US)
+                        if (label.contains("delete chat") || label.contains("clear chat")) {
+                            val chatTitle = extractChatTitle(rootInActiveWindow) ?: "Chat"
+                            recordDeletedItem(
+                                pkg = pkg,
+                                appName = appName,
+                                itemType = if (label.contains("clear")) "Chat Cleared" else "Deleted Chat",
+                                senderOrChat = chatTitle,
+                                content = "User action: ${if (txt.isNotEmpty()) txt else desc}",
+                                timestamp = now
+                            )
+                        } else if (label == "delete" ||
+                            label.contains("delete for me") ||
+                            label.contains("delete for everyone")
+                        ) {
+                            val chatTitle = extractChatTitle(rootInActiveWindow) ?: "Chat"
+                            val recovered = NehaDatabaseHelper.getInstance(applicationContext)
+                                .findLatestMessageForSender(pkg, chatTitle)
+                            recordDeletedItem(
+                                pkg = pkg,
+                                appName = appName,
+                                itemType = "Deleted Message",
+                                senderOrChat = chatTitle,
+                                content = if (!recovered.isNullOrBlank()) {
+                                    "Deleted (${if (txt.isNotEmpty()) txt else desc}) • Recovered: $recovered"
+                                } else {
+                                    "Message/media deleted (${if (txt.isNotEmpty()) txt else desc})"
+                                },
+                                timestamp = now
+                            )
+                        }
                     }
                 }
             }
 
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                if (messagingPackages.contains(pkg) && (now - lastContentScanTime) > 1500L) {
+                if (messagingPackages.contains(pkg) && (now - lastContentScanTime) > 2000L) {
                     lastContentScanTime = now
                     scanMessagingWindow(pkg, appName, now)
                 }
@@ -165,7 +192,7 @@ class NehaAccessibilityService : AccessibilityService() {
         )
     }
 
-    private fun handleAppSwitch(newPkg: String, newAppName: String, now: Long) {
+    private fun handleAppSwitch(newPkg: String, now: Long) {
         val prevPkg = currentPkg
         if (prevPkg != null && prevPkg != newPkg && currentStartTime > 0L) {
             val durSec = (now - currentStartTime) / 1000L
@@ -186,14 +213,6 @@ class NehaAccessibilityService : AccessibilityService() {
         if (prevPkg != newPkg) {
             currentPkg = newPkg
             currentStartTime = now
-            logActivityEvent(
-                pkg = newPkg,
-                appName = newAppName,
-                eventType = "App",
-                title = "Switched to $newAppName",
-                details = newPkg,
-                timestamp = now
-            )
         }
     }
 
@@ -207,15 +226,35 @@ class NehaAccessibilityService : AccessibilityService() {
             .filter { it.length >= 2 && it != chatTitle && !isUiNoise(it) }
             .takeLast(8)
 
+        val db = NehaDatabaseHelper.getInstance(applicationContext)
         for (line in recentLines) {
-            saveInAppMessage(
-                pkg = pkg,
-                appName = appName,
-                sender = chatTitle,
-                message = line,
-                timestamp = now,
-                source = "In-App"
-            )
+            val lower = line.lowercase(Locale.US)
+            if (lower.contains("this message was deleted") ||
+                lower.contains("you deleted this message")
+            ) {
+                val recovered = db.findLatestMessageForSender(pkg, chatTitle)
+                recordDeletedItem(
+                    pkg = pkg,
+                    appName = appName,
+                    itemType = "Deleted Message",
+                    senderOrChat = chatTitle,
+                    content = if (!recovered.isNullOrBlank()) {
+                        "Recovered: $recovered"
+                    } else {
+                        line
+                    },
+                    timestamp = now
+                )
+            } else {
+                saveInAppMessage(
+                    pkg = pkg,
+                    appName = appName,
+                    sender = chatTitle,
+                    message = line,
+                    timestamp = now,
+                    source = "In-App"
+                )
+            }
         }
     }
 
@@ -307,6 +346,28 @@ class NehaAccessibilityService : AccessibilityService() {
                 timestamp = timestamp,
                 dateStr = dateStr,
                 source = source
+            )
+        } catch (_: Exception) {}
+    }
+
+    private fun recordDeletedItem(
+        pkg: String,
+        appName: String,
+        itemType: String,
+        senderOrChat: String,
+        content: String,
+        timestamp: Long
+    ) {
+        val dateStr = synchronized(dateFormatter) { dateFormatter.format(Date(timestamp)) }
+        try {
+            NehaDatabaseHelper.getInstance(applicationContext).insertDeletedItem(
+                packageName = pkg,
+                appName = appName,
+                itemType = itemType,
+                senderOrChat = senderOrChat,
+                content = content,
+                timestamp = timestamp,
+                dateStr = dateStr
             )
         } catch (_: Exception) {}
     }

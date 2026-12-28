@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../main.dart';
 import '../models/activity_models.dart';
 import '../services/viewer_client_service.dart';
 import 'connect_screen.dart';
+import 'viewer_chat_thread_screen.dart';
 import 'viewer_pdf_tab.dart';
 
 class ViewerHomeScreen extends StatefulWidget {
@@ -15,6 +17,7 @@ class ViewerHomeScreen extends StatefulWidget {
 class _ViewerHomeScreenState extends State<ViewerHomeScreen> {
   final ViewerClientService _client = ViewerClientService.instance;
   int _currentTab = 0;
+  int _loadToken = 0;
   DateTime _selectedDate = DateTime.now();
   bool _loading = true;
   String? _error;
@@ -36,19 +39,20 @@ class _ViewerHomeScreenState extends State<ViewerHomeScreen> {
   }
 
   Future<void> _loadReport() async {
+    final token = ++_loadToken;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final r = await _client.fetchReport(_selectedDate);
-      if (!mounted) return;
+      if (!mounted || token != _loadToken) return;
       setState(() {
         _report = r;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _loadToken) return;
       setState(() {
         _error = e.toString().replaceFirst('Exception: ', '');
         _loading = false;
@@ -135,7 +139,7 @@ class _ViewerHomeScreenState extends State<ViewerHomeScreen> {
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
                 ),
                 Text(
-                  'Connected: ${_client.deviceName}',
+                  '${_client.isCloudMode ? 'Cloud' : 'LAN'} Connected: ${_client.deviceName}',
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
@@ -147,6 +151,22 @@ class _ViewerHomeScreenState extends State<ViewerHomeScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: Theme.of(context).brightness == Brightness.dark
+                ? 'Switch to Light Mode'
+                : 'Switch to Dark Mode',
+            onPressed: () {
+              viewerThemeMode.value =
+                  Theme.of(context).brightness == Brightness.dark
+                      ? ThemeMode.light
+                      : ThemeMode.dark;
+            },
+            icon: Icon(
+              Theme.of(context).brightness == Brightness.dark
+                  ? Icons.light_mode_rounded
+                  : Icons.dark_mode_rounded,
+            ),
+          ),
           IconButton(
             tooltip: 'Refresh',
             onPressed: _loadReport,
@@ -177,9 +197,15 @@ class _ViewerHomeScreenState extends State<ViewerHomeScreen> {
                     child: Container(
                       height: 38,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFCE7F3),
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF3A1833)
+                            : const Color(0xFFFCE7F3),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFF9A8D4)),
+                        border: Border.all(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xFF9D174D)
+                              : const Color(0xFFF9A8D4),
+                        ),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -232,27 +258,27 @@ class _ViewerHomeScreenState extends State<ViewerHomeScreen> {
                     ),
                   ),
                 )
-              : IndexedStack(
-                  index: _currentTab,
-                  children: [
-                    _ViewerDashboardTab(
+              : switch (_currentTab) {
+                  0 => _ViewerDashboardTab(
                       report: _report,
                       onExportPdf: () => setState(() => _currentTab = 5),
                     ),
-                    _ViewerTimelineTab(report: _report),
-                    _ViewerMessagesTab(messages: _report.messageLogs),
-                    _ViewerCallsTab(calls: _report.callLogs),
-                    _ViewerDeletedTab(
+                  1 => _ViewerTimelineTab(report: _report),
+                  2 => _ViewerMessagesTab(
+                      report: _report,
+                      client: _client,
+                    ),
+                  3 => _ViewerCallsTab(calls: _report.callLogs),
+                  4 => _ViewerDeletedTab(
                       deletedItems: _report.deletedItems,
                       client: _client,
                     ),
-                    ViewerPdfTab(
+                  _ => ViewerPdfTab(
                       report: _report,
                       selectedDate: _selectedDate,
                       onPickDate: _pickDate,
                     ),
-                  ],
-                ),
+                },
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentTab,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
@@ -392,7 +418,9 @@ class _ViewerDashboardTab extends StatelessWidget {
               : 0.0;
           return Card(
             elevation: 0,
-            color: Colors.white,
+            color: Theme.of(context).brightness == Brightness.dark
+                ? Theme.of(context).colorScheme.surfaceContainerHigh
+                : Colors.white,
             margin: const EdgeInsets.only(bottom: 10),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
@@ -507,12 +535,28 @@ class _ViewerTimelineTab extends StatefulWidget {
 class _ViewerTimelineTabState extends State<_ViewerTimelineTab> {
   String _filter = 'All';
   String _query = '';
+  int _visibleLimit = 120;
+  late List<TimelineItem> _allItems;
+
+  @override
+  void initState() {
+    super.initState();
+    _allItems = widget.report.buildTimeline();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ViewerTimelineTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.report != widget.report) {
+      _allItems = widget.report.buildTimeline();
+      _visibleLimit = 120;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final allItems = widget.report.buildTimeline();
-    final filtered = allItems.where((item) {
+    final filtered = _allItems.where((item) {
       if (_filter == 'Apps' && item.type != TimelineEventType.appSession) {
         return false;
       }
@@ -570,8 +614,23 @@ class _ViewerTimelineTabState extends State<_ViewerTimelineTab> {
               ? const Center(child: Text('No timeline events for this date.'))
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
-                  itemCount: filtered.length,
+                  itemCount: filtered.length > _visibleLimit
+                      ? _visibleLimit + 1
+                      : filtered.length,
                   itemBuilder: (context, index) {
+                    if (index == _visibleLimit) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: OutlinedButton.icon(
+                          onPressed: () =>
+                              setState(() => _visibleLimit += 120),
+                          icon: const Icon(Icons.expand_more_rounded),
+                          label: Text(
+                            'Load More (${filtered.length - _visibleLimit} remaining)',
+                          ),
+                        ),
+                      );
+                    }
                     final item = filtered[index];
                     final (icon, color) = switch (item.type) {
                       TimelineEventType.appSession => (
@@ -597,7 +656,9 @@ class _ViewerTimelineTabState extends State<_ViewerTimelineTab> {
                     };
                     return Card(
                       elevation: 0,
-                      color: Colors.white,
+                      color: Theme.of(context).brightness == Brightness.dark
+                ? Theme.of(context).colorScheme.surfaceContainerHigh
+                : Colors.white,
                       margin: const EdgeInsets.only(bottom: 8),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
@@ -638,8 +699,10 @@ class _ViewerTimelineTabState extends State<_ViewerTimelineTab> {
 }
 
 class _ViewerMessagesTab extends StatefulWidget {
-  final List<MessageLogEntry> messages;
-  const _ViewerMessagesTab({required this.messages});
+  final DailyActivityReport report;
+  final ViewerClientService client;
+
+  const _ViewerMessagesTab({required this.report, required this.client});
 
   @override
   State<_ViewerMessagesTab> createState() => _ViewerMessagesTabState();
@@ -647,23 +710,59 @@ class _ViewerMessagesTab extends StatefulWidget {
 
 class _ViewerMessagesTabState extends State<_ViewerMessagesTab> {
   String _selectedApp = 'All';
+  String _query = '';
+  late List<ChatConversation> _allChats;
+
+  @override
+  void initState() {
+    super.initState();
+    _allChats = widget.report.buildConversations();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ViewerMessagesTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.report != widget.report) {
+      _allChats = widget.report.buildConversations();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final apps = <String>{'All', ...widget.messages.map((m) => m.appName)}.toList();
+    final apps = <String>{'All', ..._allChats.map((c) => c.appName)}.toList();
     if (!apps.contains(_selectedApp)) _selectedApp = 'All';
 
-    final filtered = _selectedApp == 'All'
-        ? widget.messages
-        : widget.messages.where((m) => m.appName == _selectedApp).toList();
+    final filtered = _allChats.where((c) {
+      if (_selectedApp != 'All' && c.appName != _selectedApp) return false;
+      if (_query.isNotEmpty) {
+        final q = _query.toLowerCase();
+        return c.chatTitle.toLowerCase().contains(q) ||
+            c.items.any((i) => i.text.toLowerCase().contains(q));
+      }
+      return true;
+    }).toList();
 
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+          child: TextField(
+            decoration: InputDecoration(
+              hintText: 'Search contacts, groups, or messages...',
+              prefixIcon: const Icon(Icons.search_rounded),
+              isDense: true,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+        ),
         if (apps.length > 1)
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
             child: Row(
               children: apps.map((app) {
                 return Padding(
@@ -679,87 +778,125 @@ class _ViewerMessagesTabState extends State<_ViewerMessagesTab> {
           ),
         Expanded(
           child: filtered.isEmpty
-              ? const Center(child: Text('No messages logged for this date.'))
+              ? const Center(child: Text('No chats logged for this date.'))
               : ListView.builder(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
                   itemCount: filtered.length,
                   itemBuilder: (context, index) {
-                    final m = filtered[index];
-                    final isReply =
-                        m.source == 'Reply' || m.sender.startsWith('You ->');
+                    final chat = filtered[index];
+                    final lastMsg = chat.items.last;
+                    final isDark = theme.brightness == Brightness.dark;
                     return Card(
                       elevation: 0,
-                      color: Colors.white,
-                      margin: const EdgeInsets.only(bottom: 10),
+                      color: isDark
+                          ? theme.colorScheme.surfaceContainerHigh
+                          : Colors.white,
+                      margin: const EdgeInsets.only(bottom: 8),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(16),
                         side: BorderSide(color: theme.colorScheme.outlineVariant),
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: theme.colorScheme.secondaryContainer,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        m.appName,
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 7, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: isReply
-                                            ? Colors.green.withValues(alpha: 0.14)
-                                            : Colors.blue.withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        isReply ? 'Reply Sent' : m.source,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                          color: isReply
-                                              ? Colors.green.shade800
-                                              : Colors.blue.shade800,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Text(
-                                  DateFormat('hh:mm a').format(m.timestamp),
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              m.sender,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
+                      child: ListTile(
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ViewerChatThreadScreen(
+                                conversation: chat,
+                                client: widget.client,
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(m.message, style: theme.textTheme.bodyMedium),
+                          );
+                        },
+                        leading: CircleAvatar(
+                          radius: 22,
+                          backgroundColor: theme.colorScheme.primaryContainer,
+                          child: chat.isGroup
+                              ? Icon(Icons.group_rounded,
+                                  color: theme.colorScheme.primary)
+                              : Text(
+                                  chat.chatTitle.isNotEmpty
+                                      ? chat.chatTitle[0].toUpperCase()
+                                      : 'C',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                ),
+                        ),
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                chat.chatTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              DateFormat('hh:mm a').format(chat.lastTimestamp),
+                              style: theme.textTheme.bodySmall,
+                            ),
                           ],
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  lastMsg.isSelf
+                                      ? 'You: ${lastMsg.text}'
+                                      : lastMsg.text,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: lastMsg.isDeleted
+                                        ? Colors.red.shade600
+                                        : theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.secondaryContainer,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '${chat.appName} • ${chat.items.length}',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              if (chat.deletedCount > 0) ...[
+                                const SizedBox(width: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red.shade100,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '${chat.deletedCount} del',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.red.shade900,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     );
@@ -857,7 +994,9 @@ class _ViewerCallsTabState extends State<_ViewerCallsTab> {
           final isWhatsApp = c.callSource != 'Phone';
           return Card(
             elevation: 0,
-            color: Colors.white,
+            color: Theme.of(context).brightness == Brightness.dark
+                ? Theme.of(context).colorScheme.surfaceContainerHigh
+                : Colors.white,
             margin: const EdgeInsets.only(bottom: 10),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
@@ -1029,6 +1168,7 @@ class _ViewerDeletedTabState extends State<_ViewerDeletedTab> {
                                     height: 180,
                                     width: double.infinity,
                                     fit: BoxFit.cover,
+                                    cacheWidth: 600,
                                   ),
                                 ),
                               ),

@@ -194,6 +194,76 @@ class NehaDatabaseHelper(context: Context) :
         return null
     }
 
+    fun insertAppSessionsBatch(sessions: List<Map<String, Any>>, dateStr: String) {
+        if (sessions.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (s in sessions) {
+                val pkg = s["packageName"] as? String ?: continue
+                val appName = s["appName"] as? String ?: pkg
+                val startTime = (s["startTime"] as? Number)?.toLong() ?: continue
+                val endTime = (s["endTime"] as? Number)?.toLong() ?: continue
+                val durSec = (s["durationSeconds"] as? Number)?.toLong() ?: continue
+                val dedupeKey = "$pkg|${startTime / 2000L}|${endTime / 2000L}"
+                val values = ContentValues().apply {
+                    put("package_name", pkg)
+                    put("app_name", appName)
+                    put("start_time", startTime)
+                    put("end_time", endTime)
+                    put("duration_seconds", durSec)
+                    put("date_str", dateStr)
+                    put("dedupe_key", dedupeKey)
+                }
+                db.insertWithOnConflict(
+                    TABLE_APP_SESSIONS,
+                    null,
+                    values,
+                    SQLiteDatabase.CONFLICT_IGNORE
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun insertCallLogsBatch(calls: List<Map<String, Any>>, dateStr: String) {
+        if (calls.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (c in calls) {
+                val number = c["number"] as? String ?: "Unknown"
+                val contactName = c["contactName"] as? String ?: number
+                val callType = c["callType"] as? String ?: "Incoming"
+                val callSource = c["callSource"] as? String ?: "Phone"
+                val timestamp = (c["timestamp"] as? Number)?.toLong() ?: continue
+                val durSec = (c["durationSeconds"] as? Number)?.toLong() ?: 0L
+                val dedupeKey = "$callSource|$number|$callType|${timestamp / 2000L}|$durSec"
+                val values = ContentValues().apply {
+                    put("number", number)
+                    put("contact_name", contactName)
+                    put("call_type", callType)
+                    put("call_source", callSource)
+                    put("timestamp", timestamp)
+                    put("duration_seconds", durSec)
+                    put("date_str", dateStr)
+                    put("dedupe_key", dedupeKey)
+                }
+                db.insertWithOnConflict(
+                    TABLE_CALL_LOGS,
+                    null,
+                    values,
+                    SQLiteDatabase.CONFLICT_IGNORE
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun insertAppSession(
         packageName: String,
         appName: String,
@@ -327,7 +397,8 @@ class NehaDatabaseHelper(context: Context) :
             arrayOf(dateStr),
             null,
             null,
-            "timestamp DESC"
+            "timestamp DESC",
+            "800"
         )
         cursor.use {
             while (it.moveToNext()) {
@@ -358,7 +429,8 @@ class NehaDatabaseHelper(context: Context) :
             arrayOf(dateStr),
             null,
             null,
-            "start_time DESC"
+            "start_time DESC",
+            "400"
         )
         cursor.use {
             while (it.moveToNext()) {
@@ -414,7 +486,8 @@ class NehaDatabaseHelper(context: Context) :
             arrayOf(dateStr),
             null,
             null,
-            "timestamp DESC"
+            "timestamp DESC",
+            "300"
         )
         cursor.use {
             while (it.moveToNext()) {

@@ -53,7 +53,7 @@ BEGIN
   SELECT * INTO v_device
   FROM public.neha_devices
   WHERE pairing_code = trim(p_code)
-    AND code_expires_at > now()
+    AND (updated_at > now() - interval '5 minutes' OR code_expires_at > now())
     AND (p_device_id IS NULL OR device_id = p_device_id)
   ORDER BY updated_at DESC
   LIMIT 1;

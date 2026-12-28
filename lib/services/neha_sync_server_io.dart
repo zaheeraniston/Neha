@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
+import '../models/activity_models.dart';
 import '../services/activity_service.dart';
 import 'supabase_config.dart';
 
@@ -70,6 +71,9 @@ class NehaSyncServer extends ChangeNotifier {
         _rotateCode();
         secondsRemaining = 60;
         _pushCodeToSupabase();
+      } else if (secondsRemaining == 30) {
+        _refreshCloudConnectedCount();
+        syncDateReport(DateTime.now());
       } else if (secondsRemaining % 15 == 0) {
         _refreshCloudConnectedCount();
       }
@@ -115,6 +119,16 @@ class NehaSyncServer extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> ensureCloudReady() async {
+    await _ensureDeviceId();
+    if (currentCode.isEmpty) {
+      _rotateCode();
+    }
+    await _pushCodeToSupabase();
+    await _refreshCloudConnectedCount();
+    notifyListeners();
+  }
+
   Future<void> stop() async {
     _tickTimer?.cancel();
     _tickTimer = null;
@@ -154,7 +168,7 @@ class NehaSyncServer extends ChangeNotifier {
     if (deviceId.isEmpty || currentCode.isEmpty) return;
     try {
       final expires =
-          DateTime.now().toUtc().add(const Duration(seconds: 75)).toIso8601String();
+          DateTime.now().toUtc().add(const Duration(minutes: 5)).toIso8601String();
       final res = await http
           .post(
             Uri.parse('${SupabaseConfig.url}/rest/v1/neha_devices?on_conflict=device_id'),
@@ -164,7 +178,9 @@ class NehaSyncServer extends ChangeNotifier {
             },
             body: jsonEncode({
               'device_id': deviceId,
-              'device_name': Platform.localHostname,
+              'device_name': Platform.localHostname == 'localhost'
+                  ? 'Neha Android'
+                  : Platform.localHostname,
               'pairing_code': currentCode,
               'code_expires_at': expires,
               'updated_at': DateTime.now().toUtc().toIso8601String(),
@@ -206,7 +222,13 @@ class NehaSyncServer extends ChangeNotifier {
       final report = _demoMode
           ? svc.generateDemoReport(date)
           : await svc.getDailyReport(date);
+      await syncLoadedReport(report, date);
+    } catch (_) {}
+  }
 
+  Future<void> syncLoadedReport(DailyActivityReport report, DateTime date) async {
+    if (deviceId.isEmpty) return;
+    try {
       final reportMap = report.toJson();
 
       // Upload recovered deleted media files to Supabase Storage so Viewer can show them anywhere
@@ -317,7 +339,9 @@ class NehaSyncServer extends ChangeNotifier {
           req.response.write(jsonEncode({
             'ok': true,
             'token': token,
-            'deviceName': Platform.localHostname,
+            'deviceName': Platform.localHostname == 'localhost'
+                ? 'Neha Android'
+                : Platform.localHostname,
           }));
         } else {
           req.response.statusCode = HttpStatus.unauthorized;

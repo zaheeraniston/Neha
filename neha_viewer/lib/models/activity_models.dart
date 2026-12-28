@@ -255,6 +255,51 @@ class DeletedItemEntry {
   }
 }
 
+class ChatBubbleItem {
+  final DateTime timestamp;
+  final String sender;
+  final String text;
+  final bool isSelf;
+  final bool isDeleted;
+  final String source;
+  final String? mediaPath;
+
+  const ChatBubbleItem({
+    required this.timestamp,
+    required this.sender,
+    required this.text,
+    required this.isSelf,
+    this.isDeleted = false,
+    required this.source,
+    this.mediaPath,
+  });
+}
+
+class ChatConversation {
+  final String appName;
+  final String chatTitle;
+  final List<ChatBubbleItem> items;
+  final DateTime lastTimestamp;
+  final int deletedCount;
+
+  const ChatConversation({
+    required this.appName,
+    required this.chatTitle,
+    required this.items,
+    required this.lastTimestamp,
+    required this.deletedCount,
+  });
+
+  bool get isGroup {
+    final distinctSenders = items
+        .where((i) => !i.isSelf && !i.isDeleted)
+        .map((i) => i.sender)
+        .toSet();
+    return distinctSenders.length > 1 ||
+        items.any((i) => i.sender != chatTitle && !i.isSelf);
+  }
+}
+
 enum TimelineEventType { appSession, message, call, microEvent, deleted }
 
 class TimelineItem {
@@ -337,6 +382,96 @@ class DailyActivityReport {
 
   List<CallLogEntry> get voipCalls =>
       callLogs.where((c) => c.callSource != 'Phone').toList();
+
+  List<ChatConversation> buildConversations({String? appFilter}) {
+    final map = <String, List<ChatBubbleItem>>{};
+    final metaApp = <String, String>{};
+    final metaTitle = <String, String>{};
+    final deletedCounts = <String, int>{};
+
+    String normalizeChatTitle(String rawSender, String? convTitle) {
+      if (convTitle != null &&
+          convTitle.trim().isNotEmpty &&
+          !convTitle.startsWith('You ->')) {
+        return convTitle.trim();
+      }
+      if (rawSender.startsWith('You -> ')) {
+        return rawSender.substring(7).trim();
+      }
+      if (rawSender.contains(': ')) {
+        return rawSender.split(': ').first.trim();
+      }
+      return rawSender.trim();
+    }
+
+    String extractBubbleSender(String rawSender, String chatTitle) {
+      if (rawSender.startsWith('You -> ')) return 'You';
+      if (rawSender.contains(': ')) {
+        final parts = rawSender.split(': ');
+        if (parts.length > 1) return parts.sublist(1).join(': ').trim();
+      }
+      return rawSender;
+    }
+
+    for (final m in messageLogs) {
+      if (appFilter != null && appFilter != 'All' && m.appName != appFilter) {
+        continue;
+      }
+      final title = normalizeChatTitle(m.sender, m.conversationTitle);
+      final key = '${m.appName}|$title';
+      metaApp[key] = m.appName;
+      metaTitle[key] = title;
+      final isSelf = m.source == 'Reply' || m.sender.startsWith('You ->');
+      final bubbleSender = extractBubbleSender(m.sender, title);
+      map.putIfAbsent(key, () => []).add(
+            ChatBubbleItem(
+              timestamp: m.timestamp,
+              sender: bubbleSender,
+              text: m.message,
+              isSelf: isSelf,
+              source: m.source,
+            ),
+          );
+    }
+
+    for (final d in deletedItems) {
+      if (appFilter != null && appFilter != 'All' && d.appName != appFilter) {
+        continue;
+      }
+      final title = normalizeChatTitle(d.senderOrChat, null);
+      final key = '${d.appName}|$title';
+      metaApp[key] = d.appName;
+      metaTitle[key] = title;
+      deletedCounts[key] = (deletedCounts[key] ?? 0) + 1;
+      map.putIfAbsent(key, () => []).add(
+            ChatBubbleItem(
+              timestamp: d.timestamp,
+              sender: d.senderOrChat,
+              text: d.content,
+              isSelf: false,
+              isDeleted: true,
+              source: d.itemType,
+              mediaPath: d.mediaPath,
+            ),
+          );
+    }
+
+    final conversations = <ChatConversation>[];
+    for (final entry in map.entries) {
+      final list = entry.value..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      conversations.add(
+        ChatConversation(
+          appName: metaApp[entry.key] ?? 'App',
+          chatTitle: metaTitle[entry.key] ?? 'Chat',
+          items: list,
+          lastTimestamp: list.last.timestamp,
+          deletedCount: deletedCounts[entry.key] ?? 0,
+        ),
+      );
+    }
+    conversations.sort((a, b) => b.lastTimestamp.compareTo(a.lastTimestamp));
+    return conversations;
+  }
 
   Map<String, dynamic> toJson() => {
         'dateStr': dateStr,

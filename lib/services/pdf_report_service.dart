@@ -39,6 +39,7 @@ class PdfReportService {
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
+        maxPages: 200,
         margin: const pw.EdgeInsets.fromLTRB(26, 26, 26, 30),
         header: (context) {
           if (context.pageNumber == 1) return pw.SizedBox();
@@ -628,10 +629,11 @@ class PdfReportService {
   }
 
   static pw.Widget _tableCell(String text, {bool bold = false}) {
+    final safeText = text.length > 350 ? '${text.substring(0, 350)}...' : text;
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: pw.Text(
-        text,
+        safeText,
         style: pw.TextStyle(
           color: _slate900,
           fontSize: 8.5,

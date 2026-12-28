@@ -2,8 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../services/neha_sync_server.dart';
 
-class ConnectViewerSheet extends StatelessWidget {
+class ConnectViewerSheet extends StatefulWidget {
   const ConnectViewerSheet({super.key});
+
+  @override
+  State<ConnectViewerSheet> createState() => _ConnectViewerSheetState();
+}
+
+class _ConnectViewerSheetState extends State<ConnectViewerSheet> {
+  @override
+  void initState() {
+    super.initState();
+    NehaSyncServer.instance.ensureCloudReady();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -15,6 +26,7 @@ class ConnectViewerSheet extends StatelessWidget {
       builder: (context, _) {
         final digits = server.currentCode.padRight(6, '0').split('');
         final progress = (server.secondsRemaining / 60.0).clamp(0.0, 1.0);
+        final isReady = server.deviceId.isNotEmpty;
 
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
@@ -34,10 +46,31 @@ class ConnectViewerSheet extends StatelessWidget {
                 children: [
                   Icon(Icons.qr_code_2_rounded, color: theme.colorScheme.primary),
                   const SizedBox(width: 10),
-                  Text(
-                    'Connect Neha Viewer',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
+                  Expanded(
+                    child: Text(
+                      'Connect Neha Viewer',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: server.cloudSynced
+                          ? Colors.green.withValues(alpha: 0.14)
+                          : Colors.orange.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      server.cloudSynced ? 'Cloud Ready' : 'Syncing...',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: server.cloudSynced
+                            ? Colors.green.shade800
+                            : Colors.orange.shade800,
+                      ),
                     ),
                   ),
                 ],
@@ -66,12 +99,18 @@ class ConnectViewerSheet extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: QrImageView(
-                  data: server.qrPayload,
-                  version: QrVersions.auto,
-                  size: 195,
-                  backgroundColor: Colors.white,
-                ),
+                child: isReady
+                    ? QrImageView(
+                        data: server.qrPayload,
+                        version: QrVersions.auto,
+                        size: 195,
+                        backgroundColor: Colors.white,
+                      )
+                    : const SizedBox(
+                        width: 195,
+                        height: 195,
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
               ),
               const SizedBox(height: 18),
               Text(
@@ -143,7 +182,9 @@ class ConnectViewerSheet extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Host: ${server.localIp}:${server.port}',
+                      server.cloudSynced
+                          ? 'Cloud Sync: Active (Any Network)'
+                          : 'LAN: ${server.localIp}:${server.port}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),

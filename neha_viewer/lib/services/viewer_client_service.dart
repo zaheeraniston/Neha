@@ -18,6 +18,7 @@ class ViewerClientService {
   String? _token;
   String deviceName = 'Neha Device';
 
+  bool get isCloudMode => _mode == 'cloud';
   bool get isConnected =>
       _token != null &&
       ((_mode == 'cloud' && _deviceId != null) ||
@@ -89,7 +90,7 @@ class ViewerClientService {
               'p_device_id': deviceId,
             }),
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 10));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
@@ -107,17 +108,22 @@ class ViewerClientService {
           return;
         }
         throw Exception(data['error'] ?? 'Invalid or expired 6-digit code');
+      } else {
+        throw Exception('Cloud pairing error (${res.statusCode}): ${res.body}');
       }
     } catch (e) {
-      // Fallback to LAN auto-discovery if cloud fails
-      final found = await autoDiscoverHost();
-      if (found != null) {
-        await _pairViaLan(
-          code: code,
-          ip: found['ip'].toString(),
-          port: (found['port'] as num?)?.toInt() ?? 8765,
-        );
-        return;
+      // Only fall back to LAN discovery if cloud was unreachable (not for invalid code)
+      final msg = e.toString();
+      if (!msg.contains('Invalid or expired') && !msg.contains('Cloud pairing error')) {
+        final found = await autoDiscoverHost();
+        if (found != null) {
+          await _pairViaLan(
+            code: code,
+            ip: found['ip'].toString(),
+            port: (found['port'] as num?)?.toInt() ?? 8765,
+          );
+          return;
+        }
       }
       rethrow;
     }
@@ -165,10 +171,8 @@ class ViewerClientService {
     }
 
     if (deviceId != null && deviceId.isNotEmpty) {
-      try {
-        await pairWithCode(code: code, deviceId: deviceId);
-        return;
-      } catch (_) {}
+      await pairWithCode(code: code, deviceId: deviceId);
+      return;
     }
     if (ip != null && ip.isNotEmpty) {
       await pairWithCode(code: code, manualIp: ip, port: port);

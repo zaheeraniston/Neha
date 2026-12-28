@@ -96,16 +96,10 @@ object CallLogHelper {
                         "durationSeconds" to duration
                     )
                     result.add(entry)
-                    NehaDatabaseHelper.getInstance(context).insertCallLog(
-                        number = number,
-                        contactName = entry["contactName"] as String,
-                        callType = callType,
-                        timestamp = timestamp,
-                        durationSeconds = duration,
-                        dateStr = dateStr,
-                        callSource = "Phone"
-                    )
                 }
+            }
+            if (result.isNotEmpty()) {
+                NehaDatabaseHelper.getInstance(context).insertCallLogsBatch(result, dateStr)
             }
         } catch (_: SecurityException) {
             return NehaDatabaseHelper.getInstance(context).getStoredCallLogsForDate(dateStr)

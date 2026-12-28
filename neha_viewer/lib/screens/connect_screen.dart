@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import '../main.dart';
 import '../services/viewer_client_service.dart';
 import 'viewer_home_screen.dart';
 
@@ -112,6 +113,23 @@ class _ConnectScreenState extends State<ConnectScreen> {
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: theme.brightness == Brightness.dark
+                ? 'Switch to Light Mode'
+                : 'Switch to Dark Mode',
+            onPressed: () {
+              viewerThemeMode.value = theme.brightness == Brightness.dark
+                  ? ThemeMode.light
+                  : ThemeMode.dark;
+            },
+            icon: Icon(
+              theme.brightness == Brightness.dark
+                  ? Icons.light_mode_rounded
+                  : Icons.dark_mode_rounded,
+            ),
+          ),
+        ],
       ),
       body: Center(
         child: SingleChildScrollView(
@@ -162,7 +180,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 const SizedBox(height: 20),
                 Card(
                   elevation: 0,
-                  color: Colors.white,
+                  color: theme.brightness == Brightness.dark
+                      ? theme.colorScheme.surfaceContainerHigh
+                      : Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),
                     side: const BorderSide(color: Color(0xFFF9A8D4)),

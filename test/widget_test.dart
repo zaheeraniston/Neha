@@ -39,6 +39,14 @@ void main() {
     final timeline = report.buildTimeline();
     expect(timeline.isNotEmpty, true);
 
+    final conversations = report.buildConversations();
+    expect(conversations.isNotEmpty, true);
+    final rahulChat = conversations.firstWhere(
+      (c) => c.chatTitle == 'Rahul Sharma',
+    );
+    expect(rahulChat.items.any((i) => i.isSelf), true);
+    expect(rahulChat.items.any((i) => i.isDeleted), true);
+
     final pdfBytes = await PdfReportService.generateDailyPdf(
       report: report,
       selectedDate: date,

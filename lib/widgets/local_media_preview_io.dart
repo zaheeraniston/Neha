@@ -59,6 +59,7 @@ Widget buildLocalMediaPreview(
               height: 180,
               width: double.infinity,
               fit: BoxFit.cover,
+              cacheWidth: 600,
             ),
           ),
         ),

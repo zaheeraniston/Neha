@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../main.dart';
 import '../models/activity_models.dart';
 import '../services/activity_service.dart';
 import '../services/neha_sync_server.dart';
 import '../widgets/local_media_preview_stub.dart'
     if (dart.library.io) '../widgets/local_media_preview_io.dart';
+import 'chat_thread_screen.dart';
 import 'connect_viewer_sheet.dart';
 import 'pdf_export_tab.dart';
 import 'permissions_sheet.dart';
@@ -21,6 +23,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final ActivityService _service = ActivityService();
 
   int _currentTab = 0;
+  int _loadToken = 0;
   DateTime _selectedDate = DateTime.now();
   bool _loading = true;
   bool _demoMode = kIsWeb;
@@ -70,6 +73,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _loadData() async {
+    final token = ++_loadToken;
     setState(() => _loading = true);
     final perms = await _service.checkPermissions();
 
@@ -91,13 +95,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     }
 
-    if (!mounted) return;
+    if (!mounted || token != _loadToken) return;
     setState(() {
       _permissions = perms;
       _report = report;
       _loading = false;
     });
-    NehaSyncServer.instance.syncDateReport(_selectedDate);
+    NehaSyncServer.instance.syncLoadedReport(report, _selectedDate);
   }
 
   Future<void> _pickDate() async {
@@ -209,6 +213,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               );
             },
           ),
+          IconButton(
+            tooltip: Theme.of(context).brightness == Brightness.dark
+                ? 'Switch to Light Mode'
+                : 'Switch to Dark Mode',
+            onPressed: () {
+              nehaThemeMode.value =
+                  Theme.of(context).brightness == Brightness.dark
+                      ? ThemeMode.light
+                      : ThemeMode.dark;
+            },
+            icon: Icon(
+              Theme.of(context).brightness == Brightness.dark
+                  ? Icons.light_mode_rounded
+                  : Icons.dark_mode_rounded,
+            ),
+          ),
           Tooltip(
             message: _demoMode ? 'Switch to Live Device Data' : 'Preview Demo Data',
             child: IconButton(
@@ -265,9 +285,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: Container(
                       height: 38,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFCE7F3),
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF3A1833)
+                            : const Color(0xFFFCE7F3),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFF9A8D4)),
+                        border: Border.all(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xFF9D174D)
+                              : const Color(0xFFF9A8D4),
+                        ),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -333,26 +359,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
                 Expanded(
-                  child: IndexedStack(
-                    index: _currentTab,
-                    children: [
-                      _DashboardTab(
+                  child: switch (_currentTab) {
+                    0 => _DashboardTab(
                         report: _report,
                         permissions: _permissions,
                         onOpenPermissions: _openPermissionsSheet,
                         onExportPdf: () => setState(() => _currentTab = 5),
                       ),
-                      _TimelineTab(report: _report),
-                      _MessagesTab(messages: _report.messageLogs),
-                      _CallsTab(calls: _report.callLogs),
-                      _DeletedTab(deletedItems: _report.deletedItems),
-                      PdfExportTab(
+                    1 => _TimelineTab(report: _report),
+                    2 => _MessagesTab(report: _report),
+                    3 => _CallsTab(calls: _report.callLogs),
+                    4 => _DeletedTab(deletedItems: _report.deletedItems),
+                    _ => PdfExportTab(
                         report: _report,
                         selectedDate: _selectedDate,
                         onPickDate: _pickDate,
                       ),
-                    ],
-                  ),
+                  },
                 ),
               ],
             ),
@@ -568,7 +591,9 @@ class _DashboardTab extends StatelessWidget {
                 : 0.0;
             return Card(
               elevation: 0,
-              color: Colors.white,
+              color: theme.brightness == Brightness.dark
+                  ? theme.colorScheme.surfaceContainerHigh
+                  : Colors.white,
               margin: const EdgeInsets.only(bottom: 10),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
@@ -690,12 +715,28 @@ class _TimelineTab extends StatefulWidget {
 class _TimelineTabState extends State<_TimelineTab> {
   String _filter = 'All';
   String _query = '';
+  int _visibleLimit = 120;
+  late List<TimelineItem> _allItems;
+
+  @override
+  void initState() {
+    super.initState();
+    _allItems = widget.report.buildTimeline();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TimelineTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.report != widget.report) {
+      _allItems = widget.report.buildTimeline();
+      _visibleLimit = 120;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final allItems = widget.report.buildTimeline();
-    final filtered = allItems.where((item) {
+    final filtered = _allItems.where((item) {
       if (_filter == 'Apps' && item.type != TimelineEventType.appSession) {
         return false;
       }
@@ -757,8 +798,23 @@ class _TimelineTabState extends State<_TimelineTab> {
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
-                  itemCount: filtered.length,
+                  itemCount: filtered.length > _visibleLimit
+                      ? _visibleLimit + 1
+                      : filtered.length,
                   itemBuilder: (context, index) {
+                    if (index == _visibleLimit) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: OutlinedButton.icon(
+                          onPressed: () =>
+                              setState(() => _visibleLimit += 120),
+                          icon: const Icon(Icons.expand_more_rounded),
+                          label: Text(
+                            'Load More (${filtered.length - _visibleLimit} remaining)',
+                          ),
+                        ),
+                      );
+                    }
                     final item = filtered[index];
                     final (icon, color) = switch (item.type) {
                       TimelineEventType.appSession => (
@@ -850,9 +906,9 @@ class _TimelineTabState extends State<_TimelineTab> {
 }
 
 class _MessagesTab extends StatefulWidget {
-  final List<MessageLogEntry> messages;
+  final DailyActivityReport report;
 
-  const _MessagesTab({required this.messages});
+  const _MessagesTab({required this.report});
 
   @override
   State<_MessagesTab> createState() => _MessagesTabState();
@@ -860,23 +916,59 @@ class _MessagesTab extends StatefulWidget {
 
 class _MessagesTabState extends State<_MessagesTab> {
   String _selectedApp = 'All';
+  String _query = '';
+  late List<ChatConversation> _allChats;
+
+  @override
+  void initState() {
+    super.initState();
+    _allChats = widget.report.buildConversations();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MessagesTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.report != widget.report) {
+      _allChats = widget.report.buildConversations();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final apps = <String>{'All', ...widget.messages.map((m) => m.appName)}.toList();
+    final apps = <String>{'All', ..._allChats.map((c) => c.appName)}.toList();
     if (!apps.contains(_selectedApp)) _selectedApp = 'All';
 
-    final filtered = _selectedApp == 'All'
-        ? widget.messages
-        : widget.messages.where((m) => m.appName == _selectedApp).toList();
+    final filtered = _allChats.where((c) {
+      if (_selectedApp != 'All' && c.appName != _selectedApp) return false;
+      if (_query.isNotEmpty) {
+        final q = _query.toLowerCase();
+        return c.chatTitle.toLowerCase().contains(q) ||
+            c.items.any((i) => i.text.toLowerCase().contains(q));
+      }
+      return true;
+    }).toList();
 
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+          child: TextField(
+            decoration: InputDecoration(
+              hintText: 'Search contacts, groups, or messages...',
+              prefixIcon: const Icon(Icons.search_rounded),
+              isDense: true,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+        ),
         if (apps.length > 1)
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
             child: Row(
               children: apps.map((app) {
                 return Padding(
@@ -894,100 +986,126 @@ class _MessagesTabState extends State<_MessagesTab> {
           child: filtered.isEmpty
               ? const _EmptyStateCard(
                   icon: Icons.mark_chat_unread_outlined,
-                  title: 'No messages logged',
+                  title: 'No chats logged',
                   subtitle:
-                      'Incoming notifications from WhatsApp, Messenger, Instagram & SMS will appear here with date and time.',
+                      'WhatsApp, Messenger, Instagram & SMS chats (including replies & deleted messages) will appear grouped here.',
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
                   itemCount: filtered.length,
                   itemBuilder: (context, index) {
-                    final m = filtered[index];
+                    final chat = filtered[index];
+                    final lastMsg = chat.items.last;
+                    final isDark = theme.brightness == Brightness.dark;
                     return Card(
                       elevation: 0,
-                      margin: const EdgeInsets.only(bottom: 10),
+                      color: isDark
+                          ? theme.colorScheme.surfaceContainerHigh
+                          : Colors.white,
+                      margin: const EdgeInsets.only(bottom: 8),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(16),
                         side: BorderSide(color: theme.colorScheme.outlineVariant),
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: theme.colorScheme.secondaryContainer,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        m.appName,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: theme.colorScheme.onSecondaryContainer,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: (m.source == 'Reply' ||
-                                                m.sender.startsWith('You ->'))
-                                            ? Colors.green.withValues(alpha: 0.14)
-                                            : Colors.blue.withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        (m.source == 'Reply' ||
-                                                m.sender.startsWith('You ->'))
-                                            ? 'Reply Sent'
-                                            : m.source,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                          color: (m.source == 'Reply' ||
-                                                  m.sender.startsWith('You ->'))
-                                              ? Colors.green.shade800
-                                              : Colors.blue.shade800,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Text(
-                                  DateFormat('hh:mm a').format(m.timestamp),
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              ],
+                      child: ListTile(
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  ChatThreadScreen(conversation: chat),
                             ),
-                            const SizedBox(height: 8),
-                            Text(
-                              m.sender,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
+                          );
+                        },
+                        leading: CircleAvatar(
+                          radius: 22,
+                          backgroundColor: theme.colorScheme.primaryContainer,
+                          child: chat.isGroup
+                              ? Icon(Icons.group_rounded,
+                                  color: theme.colorScheme.primary)
+                              : Text(
+                                  chat.chatTitle.isNotEmpty
+                                      ? chat.chatTitle[0].toUpperCase()
+                                      : 'C',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                ),
+                        ),
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                chat.chatTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 4),
                             Text(
-                              m.message,
-                              style: theme.textTheme.bodyMedium,
+                              DateFormat('hh:mm a').format(chat.lastTimestamp),
+                              style: theme.textTheme.bodySmall,
                             ),
                           ],
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  lastMsg.isSelf
+                                      ? 'You: ${lastMsg.text}'
+                                      : lastMsg.text,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: lastMsg.isDeleted
+                                        ? Colors.red.shade600
+                                        : theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.secondaryContainer,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '${chat.appName} • ${chat.items.length}',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              if (chat.deletedCount > 0) ...[
+                                const SizedBox(width: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red.shade100,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '${chat.deletedCount} del',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.red.shade900,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     );

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import '../models/activity_models.dart';
 import '../services/activity_service.dart';
 
 class NehaSyncServer extends ChangeNotifier {
@@ -16,8 +17,10 @@ class NehaSyncServer extends ChangeNotifier {
   int connectedViewers = 0;
 
   Future<void> start({required ActivityService activityService, bool demoMode = false}) async {}
+  Future<void> ensureCloudReady() async {}
   Future<void> stop() async {}
   Future<void> syncDateReport(DateTime date) async {}
+  Future<void> syncLoadedReport(DailyActivityReport report, DateTime date) async {}
   void setDemoMode(bool demo) {}
   String get qrPayload =>
       '{"app":"neha","deviceId":"$deviceId","ip":"$localIp","port":$port,"code":"$currentCode"}';
